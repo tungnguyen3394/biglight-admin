@@ -22,7 +22,7 @@ Quay lại bản cũ: `git reset --hard <commit cũ>` rồi chạy lại lệnh 
 ⚠ Đừng dùng `docker compose up` trần trên VPS: `docker-compose.override.yml` là file chỉ dành cho máy local
 (nó dựng database giả). File đó không nằm trong git nên VPS không có — vẫn nên chỉ định `-f docker-compose.yml`.
 
-`.github/workflows/deploy.yml` có sẵn để tự động hoá, nhưng repo CHƯA có secret VPS nên hiện để chạy tay.
+`.github/workflows/deploy.yml` (chạy tay: `gh workflow run deploy.yml`) làm đúng 2 lệnh trên qua SSH, có kiểm healthz và tự quay lại bản cũ (2026-12-07).
 
 ## Deploy lần đầu (VPS)
 ```bash
