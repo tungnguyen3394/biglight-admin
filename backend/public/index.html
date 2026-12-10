@@ -338,6 +338,13 @@
   .hrow{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fbfcfe}
   .hmeta{display:flex;gap:12px;font-size:12px;color:var(--muted);flex-wrap:wrap}
   .hsubj{font-size:13.5px;font-weight:600;margin-top:2px;word-break:break-word}
+  .hrow.clk{cursor:pointer}.hrow.clk:hover{border-color:#b9cdea}
+  .hrow.in{background:#fff8ec;border-color:#f3dfb8}
+  .hdir{font-weight:700;color:var(--navy)}.hrow.in .hdir{color:#9a5b00}
+  .hbody{display:none;white-space:pre-wrap;font-size:13px;line-height:1.75;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);word-break:break-word}
+  .hrow.open .hbody{display:block}
+  .hsnip{font-size:12.5px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hrow.open .hsnip{display:none}
   @media(max-width:820px){
     .tablewrap.hasm{display:none}.mcards{display:block}
     .dhero{padding:16px;border-radius:14px}.dnm{font-size:18px}.dchip{font-size:12.5px;padding:6px 10px}
@@ -1301,11 +1308,25 @@ async function smSigDefault(id){ await api('/api/mail/signatures/'+id,{method:'P
 async function smSigDel(id){ if(!confirm('この署名を削除しますか？'))return; await api('/api/mail/signatures/'+id,{method:'DELETE'}); reloadMail(); }
 
 /* ---- 送信履歴 ---- */
+let SM_LOG_Q='';
+function smLogQ(v){ SM_LOG_Q=v; $('#smbody').innerHTML=_smLogList(); const i=$('#smLogQ'); if(i){ i.focus(); try{const n=i.value.length;i.setSelectionRange(n,n);}catch(e){} } }
+async function smLogOpen(id){
+  let g=null; try{ const r=await api('/api/mail/logs/'+id); if(r.ok) g=(await r.json()).item; }catch(e){}
+  if(!g) return;
+  openModal(`<h3>${IC.send} ${esc(g.subject)||'（件名なし）'}</h3>
+    <div style="max-height:64vh;overflow-y:auto">
+      <div class="hmeta" style="margin-bottom:10px"><span>${fmt(g.created_at)}</span><span>差出人: ${esc(g.sender)||'-'}</span><span>宛先: ${esc(g.to_name)||''} ${esc(g.to_email)}</span>${g.template_name?`<span>テンプレート: ${esc(g.template_name)}</span>`:''}${g.att?`<span>添付: ${esc(g.att)}</span>`:''}${g.note?`<span>${esc(g.note)}</span>`:''}</div>
+      <div class="preview"><div class="pv-body">${g.body?esc(g.body):'<span class="sub">本文の記録なし</span>'}</div></div>
+    </div>
+    <div class="modal-actions"><button class="btn" onclick="closeModal()">閉じる</button></div>`);
+}
 function _smLogList(){
-  const l=M.logs;
-  return `<div class="tablewrap">${l.length===0?'<div class="empty">送信履歴がありません。</div>':`
+  const q=SM_LOG_Q.trim().toLowerCase();
+  const l=q?M.logs.filter(g=>[g.to_name,g.to_email,g.subject,g.sender,g.template_name].join(' ').toLowerCase().includes(q)):M.logs;
+  return `<div class="tpltools"><input id="smLogQ" value="${esc(SM_LOG_Q)}" oninput="if(!event.isComposing)smLogQ(this.value)" oncompositionend="smLogQ(this.value)" placeholder="宛先・件名・差出人で検索…" class="selin" style="flex:1;min-width:150px"><span class="sub">${l.length}件</span></div>
+  <div class="tablewrap">${l.length===0?'<div class="empty">送信履歴がありません。</div>':`
     <table><thead><tr><th class="nowrap">日時</th><th class="nowrap">差出人</th><th>宛先</th><th>メール</th><th>件名</th><th class="nowrap">テンプレート</th><th>種別</th><th>添付</th><th>操作</th></tr></thead>
-    <tbody>${l.map(g=>`<tr>
+    <tbody>${l.map(g=>`<tr class="clk" style="cursor:pointer" onclick="if(!event.target.closest('button'))smLogOpen('${g.id}')">
       <td class="nowrap">${fmt(g.created_at)}</td><td class="nowrap">${esc(g.sender)||'-'}</td>
       <td class="nowrap">${esc(g.to_name)||'-'}</td><td class="nowrap">${esc(g.to_email)}</td>
       <td class="ell"><span class="rowline">${esc(g.subject)||'-'}</span></td>
@@ -1465,18 +1486,46 @@ function mailBadge(r){
   return `<span class="sent-badge" title="最終送信 ${fmt(r.last_mail_at)}">送信済${r.mail_count>1?' ×'+r.mail_count:''}</span><div class="sub">${fmtd(r.last_mail_at)}</div>`;
 }
 function mailHistoryBox(kind,r){
-  return `<div class="sendbox"><h3>${IC.send} メール送信履歴</h3><div id="mhist" class="sub">読み込み中…</div></div>`;
+  return `<div class="sendbox"><h3>${IC.send} やり取りの履歴</h3><div id="mhist" class="sub">読み込み中…</div></div>`;
 }
+/* 2026-12-10: 同じ メールアドレスの 人との やり取りを まとめて 出す（この 1 件 だけでなく、過去の 問い合わせ・資料請求・送った メールの 本文） */
 async function loadMailHistory(kind,id){
-  let items=[]; try{ items=(await(await api('/api/mail/logs?kind='+kind+'&id='+id)).json()).items||[]; }catch(e){}
+  const rec=(kind==='download'?DL:INQ).find(x=>String(x.id)===String(id))||{};
+  const email=String(rec.email||'').trim();
+  let items=[];
+  try{
+    if(EMAIL_OK(email)) items=(await(await api('/api/mail/thread?email='+encodeURIComponent(email))).json()).items||[];
+    else items=((await(await api('/api/mail/logs?kind='+kind+'&id='+id)).json()).items||[]).map(g=>({type:'sent',...g}));
+  }catch(e){}
   const box=$('#mhist'); if(!box) return;
   box.className='';
-  box.innerHTML=items.length?`<div class="hlist">${items.map(g=>`<div class="hrow"><div class="hmeta"><span>${fmt(g.created_at)}</span><span>${esc(g.sender)||'-'}</span>${g.batch_id?'<span class="sub">一括</span>':''}</div><div class="hsubj">${esc(g.subject)}</div>${g.template_name||g.att?`<div class="sub">${g.template_name?'テンプレート: '+esc(g.template_name):''}${g.template_name&&g.att?' ／ ':''}${g.att?IC.file+' '+esc(g.att):''}</div>`:''}</div>`).join('')}</div>`
+  const snip=t=>esc(String(t||'').replace(/\s+/g,' ').trim().slice(0,90));
+  const row=g=>{
+    if(g.type==='sent') return `<div class="hrow clk" onclick="this.classList.toggle('open')"><div class="hmeta"><span class="hdir">送信</span><span>${fmt(g.created_at)}</span><span>${esc(g.sender)||'-'}</span>${g.batch_id?'<span class="sub">一括</span>':''}${g.template_name?`<span>${esc(g.template_name)}</span>`:''}${g.att?`<span>${IC.file} ${esc(g.att)}</span>`:''}</div><div class="hsubj">${esc(g.subject)}</div>${g.body?`<div class="hsnip">${snip(g.body)}</div><div class="hbody">${esc(g.body)}</div>`:''}</div>`;
+    const here=g.type===kind&&String(g.id)===String(id);
+    if(g.type==='inquiry') return `<div class="hrow in clk" onclick="this.classList.toggle('open')"><div class="hmeta"><span class="hdir">受信</span><span>${fmt(g.created_at)}</span><span>問い合わせ #${g.id}${here?'（この件）':''}</span>${g.kind?`<span>${esc(g.kind)}</span>`:''}${here?'':`<a onclick="event.stopPropagation();renderInquiryDetail('${g.id}')" style="cursor:pointer;color:var(--blue)">開く</a>`}</div><div class="hsnip">${snip(g.message)||'—'}</div><div class="hbody">${esc(g.message)||'—'}</div></div>`;
+    return `<div class="hrow in"><div class="hmeta"><span class="hdir">受信</span><span>${fmt(g.created_at)}</span><span>資料請求 #${g.id}${here?'（この件）':''}</span>${g.interest?`<span>${esc(g.interest)}</span>`:''}${here?'':`<a onclick="renderDownloadDetail('${g.id}')" style="cursor:pointer;color:var(--blue)">開く</a>`}</div></div>`;
+  };
+  const sent=items.filter(g=>g.type==='sent').length;
+  box.innerHTML=items.length?`<div class="hmeta" style="margin-bottom:8px"><span>送信 ${sent}件</span><span>受信 ${items.length-sent}件</span></div><div class="hlist">${items.map(row).join('')}</div>`
     :'<div class="sub">まだメールを送信していません。</div>';
 }
 // 現在の一覧データ → 宛先形式
-function _mcRec(kind,r){ return {key:kind+':'+r.id,kind,id:r.id,company:r.company||'',name:r.name||'',email:String(r.email||'').trim(),tel:r.tel||'',industry:kind==='download'?(r.interest||''):'',address:''}; }
+function _mcRec(kind,r){ return {ikind:kind==='inquiry'?(r.kind||''):'',key:kind+':'+r.id,kind,id:r.id,company:r.company||'',name:r.name||'',email:String(r.email||'').trim(),tel:r.tel||'',industry:kind==='download'?(r.interest||''):'',address:''}; }
 function _mcRows(){ return (MC&&MC.rows)||[]; }
+/* 2026-12-10: 問い合わせの 種別 → 最初に 見せる テンプレートの カテゴリ（求職者 → BIGLIGHT JOB、企業 → 返信・日程調整） */
+const MC_CAT_JOB='求職者（BIGLIGHT JOB）', MC_CAT_CO='お問い合わせ返信（企業）';
+function _mcGuessCat(rows){
+  const ks=[...new Set(rows.map(p=>p.kind!=='inquiry'?'':/求職者/.test(p.ikind)?MC_CAT_JOB:/資料請求/.test(p.ikind)?'':MC_CAT_CO))];
+  return ks.length===1&&M.tpls.some(t=>t.category===ks[0])?ks[0]:'';
+}
+function _mcTplCats(){ const used=new Set(M.tpls.map(t=>t.category||'その他')); return M.tplCats.filter(c=>used.has(c)).concat([...used].filter(c=>!M.tplCats.includes(c))); }
+function _mcTplOpts(sel){
+  const l=M.tpls.filter(t=>!MC.cat||(t.category||'その他')===MC.cat||String(t.id)===String(sel||''));
+  return '<option value="">（テンプレートなし）</option>'+l.map(t=>`<option value="${t.id}" ${String(sel||'')===String(t.id)?'selected':''}>${t.favorite?'★ ':''}${esc(t.name)}${MC.cat?'':'（'+esc(t.category||'')+'）'}</option>`).join('');
+}
+function _mcCatChips(){ const cs=_mcTplCats(); return `<span onclick="mcSetCat(-1)" class="chipcat ${MC.cat?'':'on'}">すべて</span>`+cs.map((c,i)=>`<span onclick="mcSetCat(${i})" class="chipcat ${MC.cat===c?'on':''}">${esc(c)}</span>`).join(''); }
+function mcSetCat(i){ MC.cat=i<0?'':(_mcTplCats()[i]||''); const sel=$('#mcTpl'); sel.innerHTML=_mcTplOpts(sel.value); $('#mcCats').innerHTML=_mcCatChips(); }
 
 /* ---- メール作成（1件でも複数件でも同じ画面。1人1通・変数は各社で置換） ---- */
 let MC=null;
@@ -1492,7 +1541,7 @@ async function openMailCompose(kind,ids){
     else { seen.add(k); rows.push(p); } });
   if(!rows.length){ alert('送信できる宛先がありません（メールアドレス未登録・不正）。'); return; }
   const defTpl=kind==='download'?M.tpls.find(t=>t.category==='資料送付'):null;
-  MC={kind,rows,skipped,pv:0,sending:false};
+  MC={kind,rows,skipped,pv:0,sending:false,cat:''}; MC.cat=_mcGuessCat(rows);
   const defSig=_smSigDefault();
   openModal(`<h3>${IC.send} メール送信 — ${MAIL_KIND_LABEL[kind]}（${rows.length}件）</h3>
     <div class="mform" style="max-height:68vh;overflow-y:auto;padding-right:4px" id="mcForm">
@@ -1504,8 +1553,9 @@ async function openMailCompose(kind,ids){
         <div style="flex:1;min-width:200px"><label>BCC</label><input id="mcBcc" placeholder="${esc((CURRENT_USER&&CURRENT_USER.email)||'')}"></div>
       </div>
       <div><label>テンプレート</label>
+        <div class="catscroll" id="mcCats" style="margin:2px 0 8px;flex-wrap:wrap">${_mcCatChips()}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <select id="mcTpl" style="flex:1;min-width:200px" onchange="mcApplyTpl()"><option value="">（テンプレートなし）</option>${M.tpls.map(t=>`<option value="${t.id}" ${defTpl&&defTpl.id===t.id?'selected':''}>${t.favorite?'★ ':''}${esc(t.name)}（${esc(t.category||'')}）</option>`).join('')}</select>
+          <select id="mcTpl" style="flex:1;min-width:200px" onchange="mcApplyTpl()">${_mcTplOpts(defTpl?defTpl.id:'')}</select>
           ${C(can('salesmail','create'),`<button class="btn" onclick="mcSaveTpl()" title="今の件名・本文・添付をテンプレートとして保存">${IC.file} テンプレ保存</button>`)}
         </div></div>
       <div><label>件名 *</label><input id="mcSubj"></div>
@@ -1579,7 +1629,7 @@ async function mcSaveTpl(){
   const d=await r.json().catch(()=>({}));
   if(!r.ok){ alert('保存に失敗しました: '+(d.error||'')); return; }
   M.tpls=(await(await api('/api/mail/templates')).json()).items||M.tpls;
-  const sel=$('#mcTpl'); sel.innerHTML='<option value="">（テンプレートなし）</option>'+M.tpls.map(t=>`<option value="${t.id}">${t.favorite?'★ ':''}${esc(t.name)}（${esc(t.category||'')}）</option>`).join('');
+  const sel=$('#mcTpl'); sel.innerHTML=_mcTplOpts(d.item.id); $('#mcCats').innerHTML=_mcCatChips();
   sel.value=d.item.id; MC._tplApplied=true;
   const info=$('#mcInfo'); if(info){ info.style.color='#1c7a47'; info.textContent='✓ テンプレートを保存しました'; }
 }
@@ -1587,7 +1637,7 @@ async function mcSaveTpl(){
 function _mcBuild(p){
   const sig=M.sigs.find(s=>String(s.id)===String($('#mcSig').value))||null;
   const atts=_mcAtts(), links=atts.filter(m=>_smMatType(m)==='link');
-  let body=smFillVars($('#mcBody').value,p)+(sig?'\n\n'+smFillVars(sig.body,p):'');
+  let body=smFillVars($('#mcBody').value,p).replace(/^(\s*\n)+/,'')+(sig?'\n\n'+smFillVars(sig.body,p):'');
   if(links.length) body+='\n\n【資料（リンク）】\n'+links.map(m=>'・'+m.name+': '+m.link_url).join('\n');
   return {subject:smFillVars($('#mcSubj').value,p).trim(),body,atts,fileIds:atts.filter(m=>m.filename).map(m=>m.id)};
 }
@@ -1595,6 +1645,7 @@ function _mcCheck(){
   if(!MC.rows.length){ alert('宛先がありません。'); return false; }
   if(!$('#mcSubj').value.trim()||!$('#mcBody').value.trim()){ alert('件名・本文を入力してください。'); return false; }
   for(const [id,l] of [['#mcCc','CC'],['#mcBcc','BCC']]){ const v=$(id).value.trim(); if(v&&v.split(/[,;\s]+/).filter(Boolean).some(x=>!EMAIL_OK(x))){ alert(l+' のメールアドレスが不正です。'); return false; } }
+  if(/●(?=[月日:：）)営●])|[（(】・]●/.test($('#mcSubj').value+$('#mcBody').value)){ alert('「●」が残っています。日時などを書きかえてください。'); return false; }
   const left=($('#mcSubj').value+$('#mcBody').value).match(/\{\{\w+\}\}/g);
   if(left){ const unk=[...new Set(left)].filter(v=>!SM_VARS.some(x=>x[0]===v)); if(unk.length&&!confirm('置換されない変数があります: '+unk.join(', ')+'\nこのまま送信しますか？')) return false; }
   const size=_mcAtts().filter(m=>m.filename).reduce((s,m)=>s+(Number(m.size)||0),0);

@@ -81,7 +81,7 @@ module.exports = function mountMcp(app, deps) {
     const mats = ids.length ? (await pool.query('SELECT * FROM materials WHERE id = ANY($1::bigint[])', [ids])).rows : [];
     const files = mats.filter(m => m.filename), links = mats.filter(m => !m.filename && m.link_url);
     const sender = ctx.user.name || ctx.user.email;
-    let text = fillVars(body, p, sender) + (sig ? '\n\n' + fillVars(sig.body, p, sender) : '');
+    let text = fillVars(body, p, sender).replace(/^(\s*\n)+/, '') + (sig ? '\n\n' + fillVars(sig.body, p, sender) : '');
     if (links.length) text += '\n\n【資料（リンク）】\n' + links.map(m => '・' + m.name + ': ' + m.link_url).join('\n');
     return { p, tpl, subject: fillVars(subject, p, sender).trim(), body: text, files, links, attachIds: files.map(m => m.id), att: mats.map(m => m.name).join(', ') };
   }
@@ -165,7 +165,7 @@ module.exports = function mountMcp(app, deps) {
     { name: 'admin_send_mail', title: 'メール送信', scope: 'mail', destructive: true, description: 'SEND a real e-mail from the key creator\'s Gmail (GAS) or server SMTP to ONE recipient. Variables filled, signature/link materials appended, file materials attached, logged in 送信履歴. Call admin_preview_mail first and get the person\'s OK.',
       inputSchema: obj({ recipient_key: { type: 'string', description: '"inquiry:<id>" or "download:<id>" (preferred)' }, to: { type: 'string', description: 'raw address when no recipient_key' }, to_name: { type: 'string' }, to_company: { type: 'string' },
         template_id: { type: 'integer' }, subject: { type: 'string' }, body: { type: 'string' }, signature_id: { type: 'integer' }, attach_ids: { type: 'array', items: { type: 'integer' } }, cc: { type: 'string' }, bcc: { type: 'string' } }),
-      run: async (ctx, a) => { const m = await buildMail(ctx, a); const r = await callRoute(ctx, 'post', '/api/mail/send', { body: { to: m.p.email, cc: a.cc || '', bcc: a.bcc || '', toName: m.p.name || m.p.company, recipientKey: m.p.key, subject: m.subject, body: m.body, attachIds: m.attachIds, templateId: m.tpl ? m.tpl.id : null, templateName: m.tpl ? m.tpl.name : '', att: m.att, note: 'API:' + ctx.key.name } }); return { sent: true, via: r.via, to: m.p.email, subject: m.subject, attachments: m.files.map(f => f.name) }; } },
+      run: async (ctx, a) => { const m = await buildMail(ctx, a); if (/●(?=[月日:：）)営●])|[（(】・]●/.test(m.subject + m.body)) throw new ToolError('placeholder_left: 「●」(date/time/URL) is still in the mail — pass subject/body with the real values', 400); const r = await callRoute(ctx, 'post', '/api/mail/send', { body: { to: m.p.email, cc: a.cc || '', bcc: a.bcc || '', toName: m.p.name || m.p.company, recipientKey: m.p.key, subject: m.subject, body: m.body, attachIds: m.attachIds, templateId: m.tpl ? m.tpl.id : null, templateName: m.tpl ? m.tpl.name : '', att: m.att, note: 'API:' + ctx.key.name } }); return { sent: true, via: r.via, to: m.p.email, subject: m.subject, attachments: m.files.map(f => f.name) }; } },
   ];
   const READ_SCOPES = ['read'];
 

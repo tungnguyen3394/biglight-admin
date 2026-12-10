@@ -111,6 +111,9 @@ ON CONFLICT (key) DO NOTHING;
 ALTER TABLE mail_logs ADD COLUMN IF NOT EXISTS sender_email TEXT;
 ALTER TABLE mail_logs ADD COLUMN IF NOT EXISTS batch_id     TEXT;
 CREATE INDEX IF NOT EXISTS idx_mlog_recip ON mail_logs(recipient_kind, recipient_id);
+-- 2026-12-10: 送った 本文も 残す（送信履歴で 読み返せる）＋ 相手の メールアドレスで 引く
+ALTER TABLE mail_logs ADD COLUMN IF NOT EXISTS body TEXT;
+CREATE INDEX IF NOT EXISTS idx_mlog_to ON mail_logs(lower(btrim(to_email)));
 
 -- ============ 監査ログ (誰が・いつ・何をしたか) ============
 CREATE TABLE IF NOT EXISTS audit_logs (
