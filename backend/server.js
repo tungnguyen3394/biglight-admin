@@ -214,9 +214,38 @@ async function sendMailSmart(req, opt) {
   throw new Error('メール送信手段がありません（GAS未登録・SMTP未設定）');
 }
 
+/* 2026-12-10 標準テンプレート（mailSeeds.js）を 1 回だけ 入れる。入れた key は mail_meta.tpl_seeded に 残すので、
+   画面で 直した・消した ものを 再起動で 上書き・復活 させない。 */
+async function seedMailTemplates() {
+  const { SEED_TEMPLATES, SEED_CATS, SEED_AUTHOR } = require('./mailSeeds');
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query("SELECT pg_advisory_xact_lock(20261210)");
+    const meta = {}; (await c.query("SELECT key,val FROM mail_meta WHERE key IN ('tpl_seeded','tpl_cats')")).rows.forEach(r => { meta[r.key] = r.val; });
+    const done = new Set(Array.isArray(meta.tpl_seeded) ? meta.tpl_seeded : []);
+    const todo = SEED_TEMPLATES.filter(t => !done.has(t.key));
+    if (todo.length) {
+      const cats = Array.isArray(meta.tpl_cats) ? meta.tpl_cats.slice() : ['その他'];
+      SEED_CATS.filter(x => !cats.includes(x)).reverse().forEach(x => cats.unshift(x));
+      for (const t of todo) {
+        await c.query('INSERT INTO mail_templates(name,category,subject,body,attach_ids,created_by,updated_at) VALUES($1,$2,$3,$4,$5,$6,now())', [t.name, t.category, t.subject, t.body, '[]', SEED_AUTHOR]);
+        done.add(t.key);
+      }
+      const up = 'INSERT INTO mail_meta(key,val) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET val=$2';
+      await c.query(up, ['tpl_cats', JSON.stringify(cats)]);
+      await c.query(up, ['tpl_seeded', JSON.stringify([...done])]);
+      console.log('mail templates seeded: ' + todo.length);
+    }
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); console.error('seedMailTemplates:', e.message); }
+  finally { c.release(); }
+}
+
 async function init() {
   const sql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   await pool.query(sql);
+  await seedMailTemplates();
 }
 
 const app = express();
@@ -1041,12 +1070,36 @@ app.delete('/api/mail/signatures/:id', requireAuth, requirePerm('salesmail', 'de
 });
 
 // ----- 送信履歴 -----
+/* 2026-12-10: 本文も 残す（mail_logs.body）。一覧は 本文なし（has_body だけ）、1 件・相手ごとは 本文つき。 */
+const MLOG_COLS = "id,sender,sender_email,to_email,to_name,recipient_kind,recipient_id,subject,template_id,template_name,status,att,note,batch_id,created_at,(body IS NOT NULL AND body<>'') AS has_body";
 app.get('/api/mail/logs', requireAuth, async (req, res) => {
   const kind = String(req.query.kind || ''), rid = toInt(req.query.id);
   const r = (kind && rid)
     ? await pool.query('SELECT * FROM mail_logs WHERE recipient_kind=$1 AND recipient_id=$2 ORDER BY created_at DESC', [kind, rid])
-    : await pool.query('SELECT * FROM mail_logs ORDER BY created_at DESC LIMIT 1000');
+    : await pool.query(`SELECT ${MLOG_COLS} FROM mail_logs ORDER BY created_at DESC LIMIT 1000`);
   res.json({ items: r.rows });
+});
+/* 相手（メールアドレス）ごとの やり取り: 受け取った 問い合わせ・資料請求 ＋ こちらから 送った メール（本文つき）、新しい順 */
+app.get('/api/mail/thread', requireAuth, async (req, res) => {
+  const email = String(req.query.email || '').trim().toLowerCase();
+  if (!email || !EMAIL_RE.test(email)) return res.json({ items: [] });
+  const [m, i, d] = await Promise.all([
+    pool.query('SELECT * FROM mail_logs WHERE lower(btrim(to_email))=$1 ORDER BY created_at DESC LIMIT 200', [email]),
+    pool.query('SELECT id,created_at,kind,message,status,spam FROM inquiries WHERE lower(btrim(email))=$1 ORDER BY created_at DESC LIMIT 100', [email]),
+    pool.query('SELECT id,created_at,interest FROM downloads WHERE lower(btrim(email))=$1 ORDER BY created_at DESC LIMIT 100', [email]),
+  ]);
+  const items = [
+    ...m.rows.map(x => ({ type: 'sent', ...x })),
+    ...i.rows.map(x => ({ type: 'inquiry', ...x })),
+    ...d.rows.map(x => ({ type: 'download', ...x })),
+  ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  res.json({ items });
+});
+app.get('/api/mail/logs/:id', requireAuth, async (req, res) => {
+  const id = toInt(req.params.id); if (!id) return res.status(404).json({ error: 'not found' });
+  const r = await pool.query('SELECT * FROM mail_logs WHERE id=$1', [id]);
+  if (!r.rows[0]) return res.status(404).json({ error: 'not found' });
+  res.json({ item: r.rows[0] });
 });
 // 送信履歴は 証跡 → 削除は 管理者だけ（2026-10-06 audit: staff 既定で 消せた）
 app.delete('/api/mail/logs/:id', requireAuth, requireAdmin, async (req, res) => {
@@ -1119,10 +1172,10 @@ app.post('/api/mail/send', requireAuth, requireMail, async (req, res) => {
   try {
     const result = await sendMailSmart(req, { to, cc, bcc, subject, body, materialIds: attachIds });
     await pool.query(
-      `INSERT INTO mail_logs(sender,sender_email,to_email,to_name,recipient_kind,recipient_id,subject,template_id,template_name,status,att,note,batch_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'送信',$10,$11,$12)`,
+      `INSERT INTO mail_logs(sender,sender_email,to_email,to_name,recipient_kind,recipient_id,subject,template_id,template_name,status,att,note,batch_id,body)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'送信',$10,$11,$12,$13)`,
       [senderName(req), u.email, to, String(b.toName || '').slice(0, 200), rk, rid, subject, toInt(b.templateId), b.templateName || '', b.att || '',
-       [b.note || '', cc ? 'CC: ' + cc : '', bcc ? 'BCC: ' + bcc : ''].filter(Boolean).join(' / '), b.batchId ? String(b.batchId).slice(0, 60) : null]);
+       [b.note || '', cc ? 'CC: ' + cc : '', bcc ? 'BCC: ' + bcc : ''].filter(Boolean).join(' / '), b.batchId ? String(b.batchId).slice(0, 60) : null, body.slice(0, 100000)]);
     if (rk === 'download') await pool.query('UPDATE downloads SET sent_at=now(), sent_note=$1 WHERE id=$2', [b.att || subject, rid]);
     if (toInt(b.templateId)) { try { await pool.query('UPDATE mail_templates SET last_used=now() WHERE id=$1', [toInt(b.templateId)]); } catch (e) {} }
     audit(req, 'send', rk || 'mail', rid, `メール送信: ${to}「${subject}」`, { ...auditDetail, via: result.via });

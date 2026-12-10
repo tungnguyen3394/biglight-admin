@@ -450,6 +450,67 @@ async function call(p, opt) {
     assert.notStrictEqual((await call('/api/shiryo-list')).status, 200);
   });
 
+  console.log('\n2026-12-10 標準テンプレート + 送信履歴の本文 + 相手ごとのやり取り');
+  await ok('DB trống → 30 mẫu chuẩn được nạp, 3 nhóm mới đứng đầu danh mục', async () => {
+    const { SEED_TEMPLATES, SEED_CATS } = require('../mailSeeds');
+    assert.strictEqual(SEED_TEMPLATES.length, 30); assert.strictEqual(new Set(SEED_TEMPLATES.map(x => x.key)).size, 30);
+    const l = (await call('/api/mail/templates', { cookie: A })).json.items;
+    for (const x of SEED_TEMPLATES) assert.ok(l.some(y => y.name === x.name && y.category === x.category && y.body === x.body), x.key);
+    const cats = (await call('/api/mail/meta', { cookie: A })).json.tpl_cats;
+    assert.deepStrictEqual(cats.slice(0, 3), SEED_CATS); assert.ok(cats.includes('その他') && cats.includes('資料送付'));
+    for (const x of SEED_TEMPLATES) assert.ok(cats.includes(x.category), x.category);
+  });
+  await ok('mẫu chuẩn: không còn ${…} sót, chỉ dùng biến có thật, link JOB đúng, mẫu 企業 có chữ ký + số điện thoại', async () => {
+    const { SEED_TEMPLATES, CAT_JOB } = require('../mailSeeds');
+    const VARS = ['company_name', 'contact_name', 'today', 'sales_name', 'phone', 'email', 'industry', 'address'];
+    for (const x of SEED_TEMPLATES) {
+      const all = x.subject + '\n' + x.body;
+      assert.ok(!/\$\{|undefined/.test(all), x.key + ' sót biến JS');
+      for (const v of all.match(/\{\{\w+\}\}/g) || []) assert.ok(VARS.includes(v.slice(2, -2)), x.key + ' biến lạ ' + v);
+      if (x.category === CAT_JOB) { assert.ok(/https:\/\/job\.biglight\.jp\/(register|app)/.test(x.body), x.key + ' thiếu link JOB'); assert.ok(!/●/.test(all), x.key); }
+      else { assert.ok(/052-908-7944/.test(x.body) && /\{\{sales_name\}\}\nBIGLIGHT株式会社/.test(x.body), x.key + ' thiếu chữ ký'); assert.ok(x.body.startsWith('{{company_name}}\n{{contact_name}} 様'), x.key); }
+    }
+  });
+  let delName = '';
+  await ok('sửa 1 mẫu + xoá 1 mẫu → khởi động lại: không nạp lại, không ghi đè, không trùng', async () => {
+    const l = (await call('/api/mail/templates', { cookie: A })).json.items;
+    const n0 = l.length, ed = l.find(x => x.name.startsWith('日程｜面談の候補日')), del = l.find(x => x.name.startsWith('企業｜営業・ご提案')); delName = del.name;
+    assert.strictEqual((await call('/api/mail/templates/' + ed.id, { method: 'PUT', cookie: A, body: { body: '社内で直した本文' } })).status, 200);
+    assert.strictEqual((await call('/api/mail/templates/' + del.id, { method: 'DELETE', cookie: A })).status, 200);
+    srv.kill(); await new Promise(r => srv.on('exit', r)); await startServer();
+    const l2 = (await call('/api/mail/templates', { cookie: A })).json.items;
+    assert.strictEqual(l2.length, n0 - 1); assert.ok(!l2.some(x => x.name === delName));
+    assert.strictEqual(l2.find(x => x.id === ed.id).body, '社内で直した本文');
+    assert.strictEqual((await pool.query("SELECT jsonb_array_length(val) n FROM mail_meta WHERE key='tpl_seeded'")).rows[0].n, 30);
+  });
+  await ok('gửi mail → 送信履歴 lưu nội dung; danh sách chung không kèm nội dung (has_body), mở 1 thư thì có', async () => {
+    await inq('192.0.2.61', { company: '株式会社やり取り', name: '履歴 太郎', email: 'Thread@Example.com', tel: '052-000-0000', kind: '外国人材の採用について', message: '特定技能の採用を検討しています。面談希望です。', ft: FT });
+    const q = (await pool.query("SELECT * FROM inquiries WHERE lower(email)='thread@example.com' ORDER BY id DESC LIMIT 1")).rows[0]; assert.ok(q, 'inquiry không lưu');
+    const r = await call('/api/mail/send', { method: 'POST', cookie: A, body: { to: 'thread@example.com', toName: '履歴 太郎', recipientKey: 'inquiry:' + q.id, subject: '日程のご相談', body: '候補日時\n① 12月15日（火）10:00〜', templateName: '日程｜面談の候補日を3つお送りする' } });
+    assert.strictEqual(r.status, 200, r.text);
+    await pool.query("INSERT INTO mail_logs(sender,to_email,subject) VALUES('旧','old@example.com','本文の列ができる前の記録')");
+    const list = (await call('/api/mail/logs', { cookie: S })).json.items, g = list.find(x => x.to_email === 'thread@example.com');
+    assert.ok(g && g.has_body === true && g.body === undefined, JSON.stringify(g));
+    assert.ok(list.some(x => x.has_body === false), 'thư cũ (trước khi có cột body) phải là has_body=false');
+    const one = await call('/api/mail/logs/' + g.id, { cookie: S });
+    assert.strictEqual(one.json.item.body, '候補日時\n① 12月15日（火）10:00〜');
+    assert.strictEqual((await call('/api/mail/logs/999999', { cookie: S })).status, 404);
+    assert.strictEqual((await call('/api/mail/logs/abc', { cookie: S })).status, 404);
+  });
+  await ok('やり取り theo địa chỉ mail: gộp 受信 (2 lần hỏi, khác hoa/thường) + 送信 kèm nội dung, mới nhất trước; người khác không lẫn', async () => {
+    await inq('192.0.2.62', { company: '株式会社やり取り', name: '履歴 太郎', email: 'thread@example.com', tel: '052-000-0000', kind: '料金・資料について', message: '料金も教えてください。', ft: FT });
+    const t = (await call('/api/mail/thread?email=' + encodeURIComponent('THREAD@example.com'), { cookie: S })).json.items;
+    assert.deepStrictEqual(t.map(x => x.type).sort(), ['inquiry', 'inquiry', 'sent']);
+    assert.strictEqual(t[0].type, 'inquiry'); assert.strictEqual(t[0].kind, '料金・資料について');
+    assert.ok(t.find(x => x.type === 'sent').body.includes('12月15日'));
+    for (let i = 1; i < t.length; i++) assert.ok(new Date(t[i - 1].created_at) >= new Date(t[i].created_at));
+    assert.ok(!t.some(x => x.ip || x.user_agent), 'không trả IP');
+    assert.deepStrictEqual((await call('/api/mail/thread?email=nobody@example.com', { cookie: S })).json.items, []);
+    assert.deepStrictEqual((await call('/api/mail/thread?email=xx', { cookie: S })).json.items, []);
+    assert.strictEqual((await call('/api/mail/thread?email=thread@example.com')).status, 401);
+    assert.strictEqual((await call('/api/mail/logs/1')).status, 401);
+  });
+
   console.log('\n2026-10-08 Turnstile bật (TURNSTILE_SECRET)');
   srv.kill(); await new Promise(r => srv.on('exit', r));
   // Khoá thử của Cloudflare: 1x…AA luôn đạt (cần mạng; mất mạng thì server cho qua — vẫn đạt).
