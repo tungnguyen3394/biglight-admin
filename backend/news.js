@@ -390,7 +390,7 @@ function regenerate(pool) {
   return _regenNext;
 }
 async function regenerateNow(pool) {
-  const r = await pool.query("SELECT * FROM posts WHERE status='published' ORDER BY published_at DESC NULLS LAST, created_at DESC");
+  const r = await pool.query("SELECT * FROM posts WHERE status='published' AND site='corp' ORDER BY published_at DESC NULLS LAST, created_at DESC");
   const posts = r.rows;
   let map = {};
   try { (await pool.query('SELECT slug,name FROM categories')).rows.forEach(c => { map[c.slug] = c.name; }); } catch (e) { map = FALLBACK_CAT; }

@@ -248,3 +248,8 @@ ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS spam        TEXT;
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS spam_reason TEXT;
 ALTER TABLE downloads ADD COLUMN IF NOT EXISTS spam        TEXT;
 ALTER TABLE downloads ADD COLUMN IF NOT EXISTS spam_reason TEXT;
+
+-- 2026-12-12 特定技能ノート（tokutei.biglight.jp/admin）: 同じ 管理画面で 2 つのサイトの 記事を 書く。
+--   corp = biglight.jp/news/（今までの 記事・既定）, tokutei = tokutei.biglight.jp/articles/（biglight.jp には 出さない）
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS site TEXT NOT NULL DEFAULT 'corp';
+CREATE INDEX IF NOT EXISTS idx_posts_site ON posts(site, status, published_at DESC);
