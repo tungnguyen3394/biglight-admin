@@ -256,6 +256,12 @@ async function call(p, opt) {
     assert.strictEqual(r.headers.get('cache-control'), 'no-store');
     assert.ok(/^\d+\.[A-Za-z0-9_-]{22}$/.test(r.json.ft)); assert.strictEqual(r.json.turnstileSiteKey, null);
   });
+  await ok('CORS: tokutei.biglight.jp được nhận, nguồn lạ → trả biglight.jp', async () => {
+    const a = await call('/api/form-config', { headers: { Origin: 'https://tokutei.biglight.jp' } });
+    assert.strictEqual(a.headers.get('access-control-allow-origin'), 'https://tokutei.biglight.jp');
+    const b = await call('/api/form-config', { headers: { Origin: 'https://evil.example' } });
+    assert.strictEqual(b.headers.get('access-control-allow-origin'), 'https://biglight.jp');
+  });
   await ok('không có ft (bot POST thẳng) → vẫn lưu nhưng spam=bot, KHÔNG gửi mail nào', async () => {
     smtpGot.length = 0;
     assert.strictEqual((await inq('192.0.2.1', { email: 'bot1@example.com', message: '採用を検討しています' })).status, 200);
@@ -430,6 +436,11 @@ async function call(p, opt) {
     assert.strictEqual(got.length, 0, JSON.stringify(got));
     await send('192.0.2.73', { email: 't3@example.com', kind: '資料請求（自動送付）', message: '【資料請求】会社案内' }); await sleep(400);
     assert.ok(!got.some(x => x.to[0] === 't3@example.com')); assert.ok(got.some(x => x.subject.startsWith('【資料請求】')));
+    got.length = 0;
+    await send('192.0.2.74', { email: 't4@example.com', kind: '資料請求（自動送付・特定技能ノート）', message: '【資料請求】特定技能ガイド' }); await sleep(400);
+    const n4 = got.find(x => x.subject.startsWith('【資料請求・特定技能ノート】'));
+    assert.ok(!got.some(x => x.to[0] === 't4@example.com'), JSON.stringify(got));
+    assert.ok(n4 && n4.to.includes('n-tung@biglight.jp') && n4.to.includes('a@biglight.jp'), JSON.stringify(got));
     crm.close();
   });
   await ok('?shiryo=1 は 資料請求だけ', async () => {
