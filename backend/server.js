@@ -318,8 +318,13 @@ app.use(async (req, res, next) => {
 function serverErr(res, e, where) { console.error((where || 'error') + ':', e && e.message); if (!res.headersSent) res.status(500).json({ error: 'サーバーエラーが発生しました' }); }
 
 // ================= PUBLIC: nhận form 問い合わせ từ website =================
+/* 2026-12-12 特定技能ノート（tokutei.biglight.jp）の 資料請求 も 同じ 口を 使う。許す 元は この一覧だけ（ほかは biglight.jp を 返す＝ブラウザが 止める） */
+const FORM_ORIGINS = [SITE_ORIGIN].concat(String(process.env.FORM_EXTRA_ORIGINS || 'https://tokutei.biglight.jp').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean));
+/* 特定技能ノートから 来た 請求は ここにも 知らせる（CEO 2026-12-12: n-tung@biglight.jp）。資料請求の設定の 通知先 とは 別に 足す */
+const TOKUTEI_NOTIFY = String(process.env.TOKUTEI_NOTIFY || 'n-tung@biglight.jp').split(',').map(s => s.trim()).filter(s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
 function setCors(res) {
-  res.set('Access-Control-Allow-Origin', SITE_ORIGIN);
+  const o = String((res.req && res.req.headers && res.req.headers.origin) || '');
+  res.set('Access-Control-Allow-Origin', FORM_ORIGINS.includes(o) ? o : SITE_ORIGIN);
   res.set('Vary', 'Origin');
   res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.set('Access-Control-Allow-Headers', 'Content-Type');
@@ -388,12 +393,15 @@ app.post('/api/inquiry', async (req, res) => {
        2026-11-01 お客様への お礼と 担当者への 通知は CRM の 口で 送る（info@ から・admin に SMTP が 無くても 届く） */
     if (flag) return;
     const ms = await materialSettings();
-    const auto = kind === '資料請求（自動送付）';   // CRM が リンクつきの メールを 送り済み
+    const auto = /^資料請求（自動送付/.test(kind || '');   // CRM が リンクつきの メールを 送り済み（特定技能ノートは「資料請求（自動送付・特定技能ノート）」）
+    const fromNote = /特定技能ノート/.test(kind || '');
     if (!auto && recent < 3) relayMail({ to: [email], subject: ms.inquirySubject, text: inquiryThanks(ms, { company, name, email, tel, kind, message }) }).catch(e => console.error('inquiry thanks:', e.message));
     const tag = kind && kind.startsWith('資料請求') ? '資料請求' : /無料相談|採用について$/.test(kind || '') && !/求職者/.test(kind || '') ? '採用のご相談' : 'お問い合わせ';
     const body = `${kind ? '種別：' + kind + '\n' : ''}会社名：${company || '-'}\nお名前：${name}\nメール：${email}\n電話：${tel}\n\n${message}\n\n管理画面：https://admin.biglight.jp${tag === '資料請求' ? '/downloads' : '/inquiries'}`;
-    if (ms.notifyTo.length) relayMail({ to: ms.notifyTo, replyTo: email, subject: `【${tag}】${company || ''} ${name}`, text: body }).catch(e => console.error('inquiry notify:', e.message));
-    else sendInquiryMails({ company, name, email, tel, message: kind ? '【種別】' + kind + '\n' + message : message }, { skipAutoReply: true }).catch(() => {});
+    const to = ms.notifyTo.concat(fromNote ? TOKUTEI_NOTIFY.filter(a => !ms.notifyTo.some(b => b.toLowerCase() === a.toLowerCase())) : []);
+    const subj = `【${tag}${fromNote ? '・特定技能ノート' : ''}】${company || ''} ${name}`;
+    if (to.length) relayMail({ to, replyTo: email, subject: subj, text: body }).catch(e => console.error('inquiry notify:', e.message));
+    if (!ms.notifyTo.length) sendInquiryMails({ company, name, email, tel, message: kind ? '【種別】' + kind + '\n' + message : message }, { skipAutoReply: true }).catch(() => {});
   } catch (e) {
     console.error('POST /api/inquiry:', e.message);
     res.status(500).json({ error: 'server error' });
