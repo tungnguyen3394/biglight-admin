@@ -522,6 +522,73 @@ async function call(p, opt) {
     assert.strictEqual((await call('/api/mail/logs/1')).status, 401);
   });
 
+  console.log('\n2026-12-12 特定技能ノート（tokutei.biglight.jp/admin）');
+  const hreq = (host, p, o) => new Promise((ok2, ng) => { o = o || {}; const body = o.body === undefined ? null : JSON.stringify(o.body);
+    const rq = http.request({ host: '127.0.0.1', port: PORT, path: p, method: o.method || 'GET', headers: Object.assign({ Host: host, 'Content-Type': 'application/json' }, o.cookie ? { Cookie: o.cookie } : {}, body ? { 'Content-Length': Buffer.byteLength(body) } : {}) }, rs => {
+      let d = ''; rs.on('data', c => d += c); rs.on('end', () => { let j = null; try { j = JSON.parse(d); } catch (e) {} ok2({ status: rs.statusCode, headers: rs.headers, text: d, json: j }); }); });
+    rq.on('error', ng); if (body) rq.write(body); rq.end(); });
+  const TKH = 'tokutei.biglight.jp';
+  let TKC = '', TKID = null, TKSLUG = '';
+  await ok('tokutei: /admin 以外は 404・/admin/ は 前置き付きの 画面', async () => {
+    assert.strictEqual((await hreq(TKH, '/api/me')).status, 404);
+    assert.strictEqual((await hreq(TKH, '/')).status, 404);
+    const r = await hreq(TKH, '/admin/');
+    assert.strictEqual(r.status, 200); assert.ok(r.text.includes('window.BL_SITE={base:"/admin",site:"tokutei"}')); assert.ok(r.text.includes('src="/admin/vendor/quill.min.js"'));
+    const c = (await hreq(TKH, '/admin/api/config')).json; assert.strictEqual(c.site, 'tokutei'); assert.strictEqual(c.googleClientId, ''); assert.ok(/\/auth\/handoff\/tokutei$/.test(c.handoff));
+    assert.strictEqual((await hreq(TKH, '/admin/auth/google', { method: 'POST', body: {} })).status, 404);
+    const cr = await call('/'); assert.ok(!cr.text.includes('window.BL_SITE={base'), 'admin.biglight.jp に 前置きが 入った');
+  });
+  await ok('tokutei: ログインは admin.biglight.jp からの 1 回限りの 券', async () => {
+    const n = await hreq('admin.biglight.jp', '/auth/handoff/tokutei');
+    assert.strictEqual(n.status, 302); assert.strictEqual(n.headers.location, '/?next=tokutei');
+    const h = await hreq('admin.biglight.jp', '/auth/handoff/tokutei', { cookie: A });
+    assert.strictEqual(h.status, 302); const m = String(h.headers.location).match(/^https:\/\/tokutei\.biglight\.jp\/admin\/auth\/handoff\?t=([0-9a-f]{48})$/); assert.ok(m, h.headers.location);
+    assert.strictEqual((await hreq(TKH, '/admin/auth/handoff/tokutei', { cookie: A })).status, 404);
+    const g = await hreq(TKH, '/admin/auth/handoff?t=' + m[1]);
+    assert.strictEqual(g.status, 302); assert.strictEqual(g.headers.location, '/admin/');
+    TKC = String((g.headers['set-cookie'] || [])[0] || '').split(';')[0]; assert.ok(TKC.startsWith('connect.sid='));
+    assert.strictEqual((await hreq(TKH, '/admin/api/me', { cookie: TKC })).json.user.email, ADMIN);
+    const again = await hreq(TKH, '/admin/auth/handoff?t=' + m[1]); assert.strictEqual(again.headers.location, '/admin/?login=expired');
+    assert.strictEqual((await hreq(TKH, '/admin/auth/handoff?t=' + 'a'.repeat(48))).headers.location, '/admin/?login=expired');
+  });
+  await ok('tokutei: 記事は site=tokutei・biglight.jp/news/ に 出ない・互いに 見えない', async () => {
+    const c = await hreq(TKH, '/admin/api/posts', { method: 'POST', cookie: TKC, body: { title: '特定技能ノートのテスト記事', slug: 'tk-test-post', status: 'published', body: '<p>本文 <a href="/articles/x/">内部</a></p>', category: 'seido' } });
+    assert.strictEqual(c.status, 200, c.text); assert.strictEqual(c.json.item.site, 'tokutei'); TKID = c.json.item.id; TKSLUG = c.json.item.slug;
+    const tl = (await hreq(TKH, '/admin/api/posts', { cookie: TKC })).json.items; assert.ok(tl.length >= 1 && tl.every(x => x.site === 'tokutei'));
+    const cl = (await call('/api/posts', { cookie: A })).json.items; assert.ok(!cl.some(x => x.id === TKID)); assert.ok(cl.every(x => x.site === 'corp'));
+    assert.strictEqual((await call('/api/posts/' + TKID, { cookie: A })).status, 404);
+    assert.strictEqual((await call('/api/posts/' + TKID, { method: 'DELETE', cookie: A })).status, 404);
+    await sleep(500); assert.ok(!fs.existsSync(path.join(SITE, 'news', TKSLUG)), 'biglight.jp/news に 書かれた');
+    const cats = (await hreq(TKH, '/admin/api/categories', { cookie: TKC })).json.items.map(x => x.slug); assert.deepStrictEqual(cats, ['tokutei', 'ikusei', 'seido', 'teichaku', 'bunya']);
+    assert.strictEqual((await hreq(TKH, '/admin/api/categories', { method: 'POST', cookie: TKC, body: { name: 'x' } })).status, 400);
+    const lt = (await call('/api/posts/latest')).json.items; assert.ok(!lt.some(x => x.slug === TKSLUG));
+  });
+  await ok('公開 API: 公開済みの tokutei 記事だけ・tokutei 側からは 404', async () => {
+    const r = await call('/api/public/tokutei/posts'); assert.strictEqual(r.status, 200);
+    assert.ok(r.json.items.some(x => x.slug === TKSLUG)); assert.ok(!('id' in r.json.items[0]));
+    await hreq(TKH, '/admin/api/posts/' + TKID, { method: 'PUT', cookie: TKC, body: { status: 'draft' } });
+    assert.ok(!(await call('/api/public/tokutei/posts')).json.items.some(x => x.slug === TKSLUG));
+    assert.strictEqual((await hreq(TKH, '/admin/api/public/tokutei/posts')).status, 404);
+  });
+  await ok('受入れ実績: CRM の 鍵 → 一覧・非表示は 公開 API から 消える', async () => {
+    const crmGot = [];
+    const crm2 = http.createServer((q, w) => { crmGot.push(q.headers['x-library-key']); w.setHeader('Content-Type', 'application/json');
+      if (q.url !== '/public/tokutei-feed' || q.headers['x-library-key'] !== 'k'.repeat(40)) { w.statusCode = 401; return w.end('{}'); }
+      w.end(JSON.stringify({ items: [{ id: 'aaaaaaaaaaaaaaaa', date: '2026-12-01', nationality: 'ベトナム', field: '工業製品製造業', pref: '愛知県', n: 2, name: '漏れてはいけない' }, { id: 'bbbbbbbbbbbbbbbb', date: '2026-11-20', nationality: 'ネパール', field: '介護', pref: '岐阜県', n: 1 }] })); });
+    await new Promise(r => crm2.listen(PORT + 800, '127.0.0.1', r));
+    srv.kill(); await new Promise(r => srv.on('exit', r));
+    await startServer({ CRM_LIBRARY_URL: 'http://127.0.0.1:' + (PORT + 800), CRM_LIBRARY_KEY: 'k'.repeat(40) });
+    const a1 = await call('/api/tokutei/feed', { cookie: A }); assert.strictEqual(a1.status, 200, a1.text);
+    assert.strictEqual(a1.json.items.length, 2); assert.ok(!a1.text.includes('漏れて')); assert.strictEqual(crmGot[0], 'k'.repeat(40));
+    assert.strictEqual((await call('/api/tokutei/feed')).status, 401);
+    assert.strictEqual((await call('/api/tokutei/feed/aaaaaaaaaaaaaaaa', { method: 'PUT', cookie: A, body: { hidden: true } })).status, 200);
+    const pub = (await call('/api/public/tokutei/feed')).json.items; assert.deepStrictEqual(pub.map(x => x.id), ['bbbbbbbbbbbbbbbb']);
+    assert.ok(!JSON.stringify(pub).includes('漏れて'));
+    assert.strictEqual((await call('/api/tokutei/feed/zz', { method: 'PUT', cookie: A, body: { hidden: true } })).status, 400);
+    crm2.close();
+    srv.kill(); await new Promise(r => srv.on('exit', r)); await startServer();
+  });
+
   console.log('\n2026-10-08 Turnstile bật (TURNSTILE_SECRET)');
   srv.kill(); await new Promise(r => srv.on('exit', r));
   // Khoá thử của Cloudflare: 1x…AA luôn đạt (cần mạng; mất mạng thì server cho qua — vẫn đạt).

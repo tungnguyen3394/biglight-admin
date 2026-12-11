@@ -263,6 +263,21 @@ const app = express();
 });
 app.set('trust proxy', 1);                 // chạy sau Caddy (HTTPS)
 app.disable('x-powered-by');
+/* 2026-12-12 特定技能ノート: Caddy của tokutei.biglight.jp chuyển /admin* về đúng tiến trình này.
+   Trên tên miền đó CHỈ có /admin…: bỏ tiền tố /admin rồi chạy các route như thường, req.site = 'tokutei'
+   (bài viết, chuyên mục, thống kê bài lọc theo site). Mọi tên miền khác = 'corp' (admin.biglight.jp, như cũ). */
+const TOKUTEI_HOST = (process.env.TOKUTEI_HOST || 'tokutei.biglight.jp').toLowerCase();
+const TOKUTEI_ORIGIN = 'https://' + TOKUTEI_HOST;
+app.use((req, res, next) => {
+  const host = String(req.headers.host || '').split(':')[0].toLowerCase();
+  if (host !== TOKUTEI_HOST) { req.site = 'corp'; return next(); }
+  if (!/^\/admin(?:[/?]|$)/.test(req.url)) return res.status(404).end();
+  req.url = req.url.slice(6) || '/';
+  if (req.url[0] !== '/') req.url = '/' + req.url;
+  req.site = 'tokutei';
+  next();
+});
+const siteOf = (req) => (req && req.site === 'tokutei' ? 'tokutei' : 'corp');
 // 2026-10-24: trình duyệt không được đoán kiểu file (MIME sniffing) — mọi phản hồi.
 app.use((_req, res, next) => { res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
 app.use(express.json({ limit: '4mb' }));
@@ -448,7 +463,7 @@ app.post('/api/posts/:id/view', async (req, res) => {
 app.options('/api/posts/latest', (_q, res) => { setCors(res); res.sendStatus(204); });
 app.get('/api/posts/latest', async (_q, res) => {
   setCors(res);
-  try { const r = await pool.query("SELECT slug,title,category,published_at FROM posts WHERE status='published' ORDER BY published_at DESC NULLS LAST, created_at DESC LIMIT 5"); res.json({ items: r.rows }); }
+  try { const r = await pool.query("SELECT slug,title,category,published_at FROM posts WHERE status='published' AND site='corp' ORDER BY published_at DESC NULLS LAST, created_at DESC LIMIT 5"); res.json({ items: r.rows }); }
   catch (e) { res.json({ items: [] }); }
 });
 
@@ -479,13 +494,16 @@ function slugify(s) {
 
 // ================= AUTH =================
 app.get('/healthz', (_q, res) => res.json({ ok: true }));
-app.get('/api/config', (_q, res) => res.json({ googleClientId: GOOGLE_CLIENT_ID }));
+app.get('/api/config', (req, res) => res.json(siteOf(req) === 'tokutei'
+  ? { googleClientId: '', site: 'tokutei', handoff: (process.env.ADMIN_ORIGIN || 'https://admin.biglight.jp') + '/auth/handoff/tokutei' }
+  : { googleClientId: GOOGLE_CLIENT_ID, site: 'corp' }));
 app.get('/api/me', (req, res) => res.json({ user: (req.session && req.session.user) || null }));
 
 function sessionUser(prof) {
   return { email: prof.email, name: prof.name || prof.email, picture: prof.picture || '', role: prof.role, mail_enabled: !!prof.mail_enabled, gas_url: prof.gas_url || '', status: prof.status };
 }
 app.post('/auth/google', async (req, res) => {
+  if (siteOf(req) === 'tokutei') return res.status(404).json({ error: 'admin.biglight.jp からログインしてください' });
   try {
     // 2026-10-08 (G): tối đa 20 lần thử / 10 phút / IP.
     if (!rateOk('auth:' + clientIp(req), 20)) return res.status(429).json({ error: 'ログインの試行が多すぎます。10分ほど待ってから再度お試しください。' });
@@ -527,6 +545,32 @@ app.post('/auth/google', async (req, res) => {
     console.error('auth/google:', e.message);
     res.status(401).json({ error: 'invalid token' });
   }
+});
+/* 2026-12-12 Đăng nhập 特定技能ノート: Google chỉ được phép ở admin.biglight.jp (Client ID chỉ khai báo origin đó).
+   tokutei.biglight.jp/admin → admin.biglight.jp/auth/handoff/tokutei (đăng nhập Google ở đó nếu chưa) → vé dùng 1 lần, 60 giây
+   → tokutei.biglight.jp/admin/auth/handoff?t=… → phiên riêng của tên miền tokutei. Cùng một tiến trình nên vé để trong bộ nhớ. */
+const HANDOFF = new Map();
+app.get('/auth/handoff/tokutei', (req, res) => {
+  if (siteOf(req) !== 'corp') return res.status(404).end();
+  const u = req.session && req.session.user;
+  if (!u) return res.redirect('/?next=tokutei');
+  const t = crypto.randomBytes(24).toString('hex');
+  HANDOFF.set(t, { email: u.email, at: Date.now() });
+  setTimeout(() => HANDOFF.delete(t), 60000).unref();
+  res.redirect(TOKUTEI_ORIGIN + '/admin/auth/handoff?t=' + t);
+});
+app.get('/auth/handoff', async (req, res) => {
+  if (siteOf(req) !== 'tokutei') return res.status(404).end();
+  const t = String(req.query.t || ''), h = HANDOFF.get(t);
+  HANDOFF.delete(t);
+  if (!h || Date.now() - h.at > 60000) return res.redirect('/admin/?login=expired');
+  profCacheDrop(h.email);
+  const prof = await profFresh(h.email);
+  if (!prof || prof.status !== 'active') { audit(req, 'login_denied', 'auth', h.email, 'ログイン拒否（特定技能ノート）', null, { email: h.email }); return res.redirect('/admin/?login=denied'); }
+  await new Promise((ok, ng) => req.session.regenerate(err => err ? ng(err) : ok()));
+  req.session.user = sessionUser(prof);
+  audit(req, 'login', 'auth', prof.email, 'ログイン（特定技能ノート）');
+  res.redirect('/admin/');
 });
 app.post('/api/logout', async (req, res) => {
   if (req.session && req.session.user) await audit(req, 'logout', 'auth', req.session.user.email, 'ログアウト');
@@ -840,11 +884,12 @@ app.get('/api/stats', requireAuth, async (_q, res) => {
     const a = await pool.query("SELECT COUNT(*)::int n FROM inquiries WHERE status='new' AND spam IS NULL");
     const b = await pool.query("SELECT COUNT(*)::int n FROM inquiries WHERE spam IS NULL");
     const sp = await pool.query("SELECT COUNT(*)::int n FROM inquiries WHERE spam IS NOT NULL AND created_at > now() - interval '30 days'");
-    const c = await pool.query("SELECT COUNT(*)::int n FROM posts WHERE status='published'");
-    const d = await pool.query("SELECT COUNT(*)::int n FROM posts");
-    const dr = await pool.query("SELECT COUNT(*)::int n FROM posts WHERE status='draft'");
+    const S = siteOf(_q);
+    const c = await pool.query("SELECT COUNT(*)::int n FROM posts WHERE status='published' AND site=$1", [S]);
+    const d = await pool.query("SELECT COUNT(*)::int n FROM posts WHERE site=$1", [S]);
+    const dr = await pool.query("SELECT COUNT(*)::int n FROM posts WHERE status='draft' AND site=$1", [S]);
     const e2 = await pool.query("SELECT COUNT(*)::int n FROM downloads WHERE spam IS NULL");
-    const top = await pool.query("SELECT id,slug,title,views,status FROM posts ORDER BY views DESC, created_at DESC LIMIT 10");
+    const top = await pool.query("SELECT id,slug,title,views,status FROM posts WHERE site=$1 ORDER BY views DESC, created_at DESC LIMIT 10", [S]);
     res.json({ inquiriesNew: a.rows[0].n, inquiriesTotal: b.rows[0].n, postsPublished: c.rows[0].n, postsTotal: d.rows[0].n, postsDraft: dr.rows[0].n, downloadsTotal: e2.rows[0].n, inquiriesSpam30d: sp.rows[0].n, topPosts: top.rows });
   } catch (e) { serverErr(res, e); }
 });
@@ -1196,12 +1241,12 @@ app.post('/api/mail/send', requireAuth, requireMail, async (req, res) => {
 });
 
 // ----- posts CRUD -----
-app.get('/api/posts', requireAuth, async (_q, res) => {
-  const r = await pool.query('SELECT id,slug,title,category,status,published_at,updated_at,views,author,tags FROM posts ORDER BY created_at DESC');
+app.get('/api/posts', requireAuth, async (req, res) => {
+  const r = await pool.query('SELECT id,slug,title,category,status,published_at,updated_at,views,author,tags,site FROM posts WHERE site=$1 ORDER BY created_at DESC', [siteOf(req)]);
   res.json({ items: r.rows });
 });
 app.get('/api/posts/:id', requireAuth, async (req, res) => {
-  const r = await pool.query('SELECT * FROM posts WHERE id=$1', [req.params.id]);
+  const r = await pool.query('SELECT * FROM posts WHERE id=$1 AND site=$2', [req.params.id, siteOf(req)]);
   if (!r.rows[0]) return res.status(404).json({ error: 'not found' });
   // Bài cũ lưu trước khi có bộ lọc cũng KHÔNG được chạy script trong trình duyệt admin.
   res.json({ item: { ...r.rows[0], body: cleanHtml(r.rows[0].body) } });
@@ -1222,10 +1267,10 @@ app.post('/api/posts', requireAuth, requirePerm('posts', 'create'), async (req, 
     const pub = (status === 'published' || status === 'scheduled') ? (b.published_at ? new Date(b.published_at) : new Date()) : (b.published_at ? new Date(b.published_at) : null);
     const vals = postVals(b, null, slug, status, pub);
     const r = await pool.query(
-      `INSERT INTO posts(${PCOLS.join(',')},updated_at) VALUES(${PCOLS.map((_, i) => '$' + (i + 1)).join(',')},now()) RETURNING *`, vals);
+      `INSERT INTO posts(${PCOLS.join(',')},site,updated_at) VALUES(${PCOLS.map((_, i) => '$' + (i + 1)).join(',')},$${PCOLS.length + 1},now()) RETURNING *`, [...vals, siteOf(req)]);
     audit(req, 'create', 'post', r.rows[0].id, '記事を作成: ' + r.rows[0].title, { slug: r.rows[0].slug, status: r.rows[0].status });
     res.json({ item: r.rows[0] });
-    news.regenerate(pool).catch(() => {});
+    if (siteOf(req) === 'corp') news.regenerate(pool).catch(() => {});
   } catch (e) { serverErr(res, e, 'POST /api/posts'); }
 });
 app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
@@ -1233,7 +1278,7 @@ app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req,
     const cp = cleanPostInput(normalizePostLinks(req.body || {}));
     if (cp.bad.length) return res.status(400).json({ error: 'URL が不正です（http(s):// または / から始まる形式のみ）: ' + cp.bad.join('、') });
     const b = cp.b;
-    const cur = await pool.query('SELECT * FROM posts WHERE id=$1', [req.params.id]);
+    const cur = await pool.query('SELECT * FROM posts WHERE id=$1 AND site=$2', [req.params.id, siteOf(req)]);
     if (!cur.rows[0]) return res.status(404).json({ error: 'not found' });
     const old = cur.rows[0];
     const title = String(b.title != null ? b.title : old.title).trim();
@@ -1257,18 +1302,20 @@ app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req,
     if (old.body !== r.rows[0].body) d.body = { changed: true };
     if (Object.keys(d).length) audit(req, 'update', 'post', old.id, '記事を編集: ' + r.rows[0].title, d);
     res.json({ item: r.rows[0] });
-    if (old.slug !== slug) news.removeSlug(old.slug);
-    if (r.rows[0].status !== 'published') news.removeSlug(slug);
-    news.regenerate(pool).catch(() => {});
+    if (old.site === 'corp') {
+      if (old.slug !== slug) news.removeSlug(old.slug);
+      if (r.rows[0].status !== 'published') news.removeSlug(slug);
+      news.regenerate(pool).catch(() => {});
+    }
   } catch (e) { serverErr(res, e, 'PUT /api/posts'); }
 });
 app.delete('/api/posts/:id', requireAuth, requirePerm('posts', 'del'), async (req, res) => {
-  const c = await pool.query('SELECT slug,title,status FROM posts WHERE id=$1', [req.params.id]);
+  const c = await pool.query('SELECT slug,title,status,site FROM posts WHERE id=$1 AND site=$2', [req.params.id, siteOf(req)]);
+  if (!c.rows[0]) return res.status(404).json({ error: 'not found' });
   await pool.query('DELETE FROM posts WHERE id=$1', [req.params.id]);
   if (c.rows[0]) audit(req, 'delete', 'post', req.params.id, '記事を削除: ' + c.rows[0].title, c.rows[0]);
   res.json({ ok: true });
-  if (c.rows[0]) news.removeSlug(c.rows[0].slug);
-  news.regenerate(pool).catch(() => {});
+  if (c.rows[0].site === 'corp') { news.removeSlug(c.rows[0].slug); news.regenerate(pool).catch(() => {}); }
 });
 app.post('/api/news/regenerate', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
   try { const n = await news.regenerate(pool); audit(req, 'regenerate', 'post', null, '公開サイトを再生成（' + n + '記事）'); res.json({ ok: true, count: n }); }
@@ -1285,11 +1332,15 @@ app.post('/api/upload', requireAuth, requirePerm('posts', 'edit'), (req, res) =>
 });
 
 // ----- カテゴリ -----
-app.get('/api/categories', requireAuth, async (_q, res) => {
+/* 特定技能ノート のカテゴリは サイト側（tokutei/build.cjs の CATS）と 同じ 5 つで 固定（管理画面で 増やさない） */
+const TOKUTEI_CATS = [['tokutei', '特定技能'], ['ikusei', '育成就労'], ['seido', '制度改正'], ['teichaku', '定着・労務'], ['bunya', '分野別']].map(([slug, name], i) => ({ id: 'tk-' + slug, slug, name, sort: i + 1, fixed: true }));
+app.get('/api/categories', requireAuth, async (req, res) => {
+  if (siteOf(req) === 'tokutei') return res.json({ items: TOKUTEI_CATS });
   const r = await pool.query('SELECT * FROM categories ORDER BY sort, id');
   res.json({ items: r.rows });
 });
 app.post('/api/categories', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
+  if (siteOf(req) === 'tokutei') return res.status(400).json({ error: '特定技能ノート のカテゴリは固定です' });
   try {
     const name = String((req.body || {}).name || '').trim();
     if (!name) return res.status(400).json({ error: 'カテゴリ名は必須です' });
@@ -1302,6 +1353,7 @@ app.post('/api/categories', requireAuth, requirePerm('posts', 'edit'), async (re
   } catch (e) { serverErr(res, e); }
 });
 app.delete('/api/categories/:id', requireAuth, requirePerm('posts', 'del'), async (req, res) => {
+  if (siteOf(req) === 'tokutei') return res.status(400).json({ error: '特定技能ノート のカテゴリは固定です' });
   const r = await pool.query('DELETE FROM categories WHERE id=$1 RETURNING slug,name', [req.params.id]);
   if (r.rows[0]) audit(req, 'delete', 'category', req.params.id, 'カテゴリを削除: ' + r.rows[0].name, r.rows[0]);
   res.json({ ok: true });
@@ -1342,6 +1394,9 @@ app.get('/api/audit', requireAuth, requireAdmin, async (req, res) => {
   } catch (e) { serverErr(res, e, 'GET /api/audit'); }
 });
 
+// ================= 特定技能ノート（tokutei.biglight.jp）: 受入れ実績・公開 API =================
+require('./tokutei')(app, { pool, requireAuth, requirePerm, audit, siteOf, cleanHtml });
+
 // ================= API・MCP連携 =================
 const ADMIN_ORIGIN = process.env.ADMIN_ORIGIN || 'https://admin.biglight.jp';
 mountMcp(app, { pool, sessionUser, audit, clientIp, requireAuth, requireAdmin, SITE_ORIGIN, ADMIN_ORIGIN,
@@ -1367,10 +1422,18 @@ function adminHtmlHeaders(res) {
   res.setHeader('Referrer-Policy', 'same-origin');
 }
 // SPA: đường dẫn màn hình (/inquiries/12 …) trả index.html; JS phía client tự mở đúng trang
-app.get(/^\/(inquiries|downloads|materials|posts|mail|users|audit|integrations)(\/[A-Za-z0-9_-]+)?\/?$/, (_q, res) => {
+/* 2026-12-12: trên tokutei.biglight.jp trang nằm dưới /admin → chèn BL_SITE (tiền tố + site) và sửa đường dẫn /vendor/ */
+const INDEX_HTML = path.join(__dirname, 'public', 'index.html');
+function sendIndex(req, res) {
   adminHtmlHeaders(res);
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
+  if (siteOf(req) !== 'tokutei') return res.sendFile(INDEX_HTML);
+  const h = fs.readFileSync(INDEX_HTML, 'utf8')
+    .replace(/(href|src)="\/vendor\//g, '$1="/admin/vendor/')
+    .replace('<head>', '<head>\n<script>window.BL_SITE={base:"/admin",site:"tokutei"};</script>');
+  res.type('html').send(h);
+}
+app.get(/^\/(inquiries|downloads|materials|posts|mail|users|audit|integrations|jisseki)(\/[A-Za-z0-9_-]+)?\/?$/, sendIndex);
+app.get(['/', '/index.html'], sendIndex);
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders: (res, p) => { if (p.endsWith('.html')) adminHtmlHeaders(res); }
 }));

@@ -362,7 +362,7 @@
 
 <div id="login">
   <div class="lcard">
-    <div class="mark">BIGLIGHT</div>
+    <div class="mark" id="lmark">BIGLIGHT</div>
     <div class="sub">管理画面 / Admin</div>
     <div id="gbtn"></div>
     <div class="lerr" id="lerr"></div>
@@ -373,7 +373,7 @@
   <button class="mtbtn" id="mMenu" aria-label="メニュー">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
   </button>
-  <div class="mbrand">BIGLIGHT<small>ADMIN</small></div>
+  <div class="mbrand" id="mbrand">BIGLIGHT<small>ADMIN</small></div>
   <div id="mtitle"></div>
 </div>
 <div id="sideOv" onclick="closeDrawer()"></div>
@@ -383,7 +383,7 @@
       <button class="menu-btn" id="menuBtn" title="メニューを開閉">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
-      <div class="brand">BIGLIGHT<small>ADMIN</small></div>
+      <div class="brand" id="sbrand">BIGLIGHT<small>ADMIN</small></div>
     </div>
     <nav class="nav">
       <a class="active" data-page="dashboard">
@@ -397,7 +397,10 @@
         <span class="label">資料請求</span></a>
       <a data-page="posts">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
-        <span class="label">お知らせ・Magazine</span></a>
+        <span class="label" id="navPostsLabel">お知らせ・Magazine</span></a>
+      <a data-page="jisseki" id="navJisseki" style="display:none">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><polyline points="15 13 17 15 21 11"/></svg>
+        <span class="label">受入れ実績</span></a>
       <a data-page="mail">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         <span class="label">メール・資料</span></a>
@@ -421,6 +424,11 @@
 </div>
 
 <script>
+/* 2026-12-12 特定技能ノート: tokutei.biglight.jp/admin では サーバーが BL_SITE={base:'/admin',site:'tokutei'} を 入れる。
+   API・認証の 呼び先と 画面の URL に 前置きを 付ける（admin.biglight.jp では 何も 変わらない） */
+const BLS=window.BL_SITE||{base:'',site:'corp'}, BASE=BLS.base||'', TK=BLS.site==='tokutei';
+if(BASE){ const _f=window.fetch.bind(window); window.fetch=(u,o)=>_f((typeof u==='string'&&/^\/(api|auth)\//.test(u))?BASE+u:u,o); }
+const PUB=TK?{name:'特定技能ノート',host:'tokutei.biglight.jp',path:'/articles/'}:{name:'biglight.jp',host:'biglight.jp',path:'/news/'};
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 // 2026-10-06 (audit #6): chữ của người dùng KHÔNG được chèn vào onclick="f('…')" (thực thể HTML được giải mã TRƯỚC khi JS chạy).
@@ -533,13 +541,23 @@ function bindChkAll(){ const a=$('#chkall'); if(a) a.onclick=()=>{ document.quer
 function selInfo(){ const n=checkedIds().length, e=$('#selcnt'); if(e) e.textContent=n?('選択中 '+n+'件'):''; }
 async function bulkDelete(base, after){ const ids=checkedIds(); if(!ids.length){ alert('行を選択してください（左のチェックボックス）'); return; } if(!confirm('選択した '+ids.length+' 件を削除しますか？'))return; for(const id of ids){ try{ await api(base+'/'+id,{method:'DELETE'}); }catch(e){} } after(); }
 
-async function boot(){ const me=await(await api('/api/me')).json(); if(me.user) showApp(me.user); else showLogin(); }
+function applySite(){ if(!TK) return; document.title='特定技能ノート 管理画面';
+  const b='<span style="font-size:15px;letter-spacing:1px;white-space:nowrap">特定技能ノート</span><small>ADMIN</small>'; ['#sbrand','#mbrand'].forEach(x=>{ const e=$(x); if(e) e.innerHTML=b; });
+  const lm=$('#lmark'); if(lm) lm.textContent='特定技能ノート'; const pl=$('#navPostsLabel'); if(pl) pl.textContent='記事'; const j=$('#navJisseki'); if(j) j.style.display=''; }
+async function boot(){ applySite(); const me=await(await api('/api/me')).json();
+  if(me.user&&!TK&&new URLSearchParams(location.search).get('next')==='tokutei'){ location.href='/auth/handoff/tokutei'; return; }
+  if(me.user) showApp(me.user); else showLogin(); }
 function openDrawer(){ const s=document.querySelector('.side'); if(s)s.classList.add('open'); const o=$('#sideOv'); if(o)o.classList.add('on'); }
 function closeDrawer(){ const s=document.querySelector('.side'); if(s)s.classList.remove('open'); const o=$('#sideOv'); if(o)o.classList.remove('on'); }
 async function showLogin(){
   document.body.classList.remove('app-on');
   $('#app').style.display='none'; $('#login').style.display='flex';
   const cfg=await(await api('/api/config')).json();
+  if(TK){ const q=new URLSearchParams(location.search).get('login');
+    $('#gbtn').style.display='block'; $('#gbtn').innerHTML=`<a class="btn navy" style="display:inline-flex;padding:12px 28px;text-decoration:none;white-space:nowrap" href="${esc(cfg.handoff||'https://admin.biglight.jp/auth/handoff/tokutei')}">BIGLIGHT アカウントでログイン</a><div class="sub" style="margin-top:12px">admin.biglight.jp に登録された BIGLIGHT の Google アカウントだけが使えます。</div>`;
+    if(q==='denied') $('#lerr').textContent='このアカウントは登録されていないか、無効です。管理者にユーザー追加を依頼してください。';
+    if(q==='expired') $('#lerr').textContent='ログインの有効時間が切れました。もう一度お試しください。';
+    return; }
   if(!cfg.googleClientId){ $('#lerr').textContent='ログイン設定（GOOGLE_CLIENT_ID）が未設定です'; return; }
   const t=()=>{ if(!window.google||!google.accounts) return setTimeout(t,200);
     google.accounts.id.initialize({client_id:cfg.googleClientId,callback:onCred});
@@ -548,7 +566,7 @@ async function showLogin(){
 }
 async function onCred(resp){ $('#lerr').textContent='';
   const r=await api('/auth/google',{method:'POST',body:JSON.stringify({credential:resp.credential})}); const d=await r.json();
-  if(r.ok) showApp(d.user); else $('#lerr').textContent=d.error||'ログインに失敗しました';
+  if(r.ok){ if(new URLSearchParams(location.search).get('next')==='tokutei'){ location.href='/auth/handoff/tokutei'; return; } showApp(d.user); } else $('#lerr').textContent=d.error||'ログインに失敗しました';
 }
 let CURRENT_USER=null;
 let PERM={role:'viewer',isAdmin:false,mail_enabled:false,gas_set:false,rolePerms:{}};
@@ -574,14 +592,15 @@ function setActive(p){ document.querySelectorAll('.nav a').forEach(a=>a.classLis
 async function refreshBadge(){ try{ const s=await(await api('/api/stats')).json(); const nb=$('#nbInq');
   if(s.inquiriesNew>0){nb.style.display='inline-block';nb.textContent=s.inquiriesNew;}else nb.style.display='none'; }catch(e){} }
 /* ===== ルーティング（URL ↔ 画面）: /inquiries/12 のように直接開ける・戻る/進む対応 ===== */
-const ROUTES={dashboard:'/',inquiries:'/inquiries',downloads:'/downloads',materials:'/materials',posts:'/posts',mail:'/mail',users:'/users',audit:'/audit',integrations:'/integrations'};
-function setPath(p){ try{ if(/^https?:/.test(location.protocol)&&location.pathname!==p) history.pushState({p},'',p); }catch(e){} }
+const ROUTES={dashboard:'/',jisseki:'/jisseki',inquiries:'/inquiries',downloads:'/downloads',materials:'/materials',posts:'/posts',mail:'/mail',users:'/users',audit:'/audit',integrations:'/integrations'};
+function setPath(p){ p=BASE+p; try{ if(/^https?:/.test(location.protocol)&&location.pathname!==p) history.pushState({p},'',p); }catch(e){} }
 function go(page,noPush){ setActive(page); if(!noPush) setPath(ROUTES[page]||'/'); window.scrollTo(0,0);
   if(page==='dashboard') return renderDashboard();
   if(page==='inquiries') return renderInquiries();
   if(page==='downloads') return renderDownloads();
   if(page==='materials'){ setActive('downloads'); return renderDownloads('mat'); }
   if(page==='posts') return renderPosts();
+  if(page==='jisseki') return renderJisseki();
   if(page==='mail') return renderMailLib(SM_BACK,null,true);
   if(page==='users') return renderUsers();
   if(page==='audit') return renderAudit();
@@ -589,7 +608,8 @@ function go(page,noPush){ setActive(page); if(!noPush) setPath(ROUTES[page]||'/'
   return renderDashboard();
 }
 function route(){
-  const m=location.pathname.match(/^\/(inquiries|downloads|materials|posts|mail|users|audit|integrations)(?:\/([A-Za-z0-9_-]+))?\/?$/);
+  const pn=BASE&&location.pathname.startsWith(BASE)?(location.pathname.slice(BASE.length)||'/'):location.pathname;
+  const m=pn.match(/^\/(inquiries|downloads|materials|posts|mail|users|audit|integrations|jisseki)(?:\/([A-Za-z0-9_-]+))?\/?$/);
   if(!m) return go('dashboard',true);
   const pg=m[1], id=m[2];
   if(id){ if(pg==='inquiries') return renderInquiryDetail(id,true); if(pg==='downloads') return renderDownloadDetail(id,true); if(pg==='posts') return renderEditor(id==='new'?null:id,true); }
@@ -613,7 +633,7 @@ async function renderDashboard(){
     </div>
     <div class="panel"><h3 style="display:flex;align-items:center;gap:8px">${IC.fire} 人気記事 TOP 10（閲覧数）</h3>
       ${top.length?`<div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>#</th><th>タイトル</th><th>状態</th><th style="text-align:right">閲覧数</th></tr></thead><tbody>${top.map((p,i)=>`
-        <tr><td>${i+1}</td><td><b>${esc(p.title)}</b><div class="sub">/news/${esc(p.slug)}/</div></td>
+        <tr><td>${i+1}</td><td><b>${esc(p.title)}</b><div class="sub">${PUB.path}${esc(p.slug)}/</div></td>
         <td><span class="pill ${p.status}">${p.status==='published'?'公開':'下書き'}</span></td>
         <td style="text-align:right;font-weight:700;color:var(--navy)">${(p.views||0).toLocaleString()}</td></tr>`).join('')}</tbody></table></div>`
         :'<p style="margin-top:8px">まだ閲覧データがありません。記事を公開すると、閲覧数がここに表示されます。</p>'}
@@ -871,11 +891,11 @@ async function renderDownloadDetail(id,noPush){
 /* ===== お知らせ (posts) ===== */
 async function renderPosts(){
   await loadCats();
-  $('#main').innerHTML=`<div class="h1">お知らせ・HR Magazine</div><div class="crumb">記事の作成・公開（biglight.jp/news/ に表示）</div>
+  $('#main').innerHTML=`<div class="h1">${TK?'記事（特定技能ノート）':'お知らせ・HR Magazine'}</div><div class="crumb">記事の作成・公開（${PUB.host}${PUB.path} に表示${TK?'・公開から 約10分で サイトに反映':''}）</div>
     <div class="toolbar">
       ${C(can('posts','create'),`<button class="btn navy" id="new">${IC.plus} 新規作成</button>`)}
-      ${C(can('posts','edit'),`<button class="btn" id="catbtn">${IC.tag} カテゴリ管理</button>`)}
-      ${C(can('posts','edit'),`<button class="btn" id="regen">${IC.refresh} 公開サイト再生成</button>`)}
+      ${C(can('posts','edit')&&!TK,`<button class="btn" id="catbtn">${IC.tag} カテゴリ管理</button>`)}
+      ${C(can('posts','edit')&&!TK,`<button class="btn" id="regen">${IC.refresh} 公開サイト再生成</button>`)}
       <span id="selcnt" style="margin-left:auto;font-size:12.5px;color:var(--muted);align-self:center"></span>
       ${C(can('posts','del'),`<button class="btn" id="delsel">${IC.trash} 選択削除</button>`)}
       <button class="btn gold" id="csv">CSV出力</button>
@@ -889,7 +909,7 @@ async function renderPosts(){
   if(!items.length){ $('#body').innerHTML='<div class="tablewrap"><div class="empty">まだ記事がありません。「+ 新規作成」で追加できます。</div></div>'; return; }
   const stLabel=p=>p.status==='published'?'公開':p.status==='scheduled'?'予約':'下書き';
   $('#body').innerHTML=`<div class="tablewrap hasm"><table><thead><tr><th style="width:34px;text-align:center"><input type="checkbox" id="chkall"></th><th style="width:46%">タイトル</th><th class="nowrap">カテゴリ</th><th>状態</th><th class="nowrap">公開日</th><th style="text-align:right">閲覧</th><th>操作</th></tr></thead><tbody>${items.map(p=>`
-    <tr class="clk" data-open="renderEditor" data-id="${p.id}"><td style="text-align:center"><input type="checkbox" class="rowchk" value="${p.id}"></td><td class="ell"><b class="rowline" style="display:block">${esc(p.title)}</b><div class="sub rowline">/news/${esc(p.slug)}/${p.tags?' · '+esc(p.tags):''}</div></td>
+    <tr class="clk" data-open="renderEditor" data-id="${p.id}"><td style="text-align:center"><input type="checkbox" class="rowchk" value="${p.id}"></td><td class="ell"><b class="rowline" style="display:block">${esc(p.title)}</b><div class="sub rowline">${PUB.path}${esc(p.slug)}/${p.tags?' · '+esc(p.tags):''}</div></td>
     <td class="nowrap">${esc(catName(p.category))}</td><td><span class="pill ${p.status}">${stLabel(p)}</span></td>
     <td class="nowrap">${fmtd(p.published_at)}</td>
     <td style="text-align:right;font-weight:600">${(p.views||0).toLocaleString()}</td>
@@ -897,7 +917,7 @@ async function renderPosts(){
     <div class="mcards">${items.map(p=>`<div class="mcard clk" data-open="renderEditor" data-id="${p.id}">
       <label class="mchk"><input type="checkbox" class="rowchk" value="${p.id}"></label>
       <div class="mbody"><div class="mtop"><b style="white-space:normal;line-height:1.4">${esc(p.title)}</b><span class="pill ${p.status}">${stLabel(p)}</span></div>
-        <div class="msub">${esc(catName(p.category))} · /news/${esc(p.slug)}/</div>
+        <div class="msub">${esc(catName(p.category))} · ${PUB.path}${esc(p.slug)}/</div>
         <div class="mfoot"><span>${fmtd(p.published_at)}</span><span>${IC.eye} ${(p.views||0).toLocaleString()}</span></div></div></div>`).join('')}</div>`;
   document.querySelectorAll('button[data-edit]').forEach(b=>b.onclick=()=>renderEditor(b.dataset.edit));
   document.querySelectorAll('button.del[data-del]').forEach(b=>b.onclick=async()=>{ if(!confirm('この記事を削除しますか？'))return; await api('/api/posts/'+b.dataset.del,{method:'DELETE'}); renderPosts(); });
@@ -905,6 +925,23 @@ async function renderPosts(){
   const _ds=$('#delsel'); if(_ds) _ds.onclick=()=>bulkDelete('/api/posts',renderPosts);
   $('#csv').onclick=()=>{ const ids=checkedIds(); const rows=ids.length?items.filter(p=>ids.includes(String(p.id))):items; csv(rows,['id','slug','タイトル','カテゴリ','状態','閲覧','公開日'],p=>[p.id,p.slug,p.title,catName(p.category),stLabel(p),p.views||0,fmtd(p.published_at)],'posts.csv','posts'); };
   bindChkAll();
+}
+/* ===== 受入れ実績（特定技能ノート）: CRM 雇用管理 の 入社日 → サイトの「最新の受入れ実績」。氏名・会社名は 出ない ===== */
+const jsTog=(x,edit)=>edit?`<label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;min-height:36px"><input type="checkbox" data-jsid="${esc(x.id)}" ${x.hidden?'':'checked'}> ${x.hidden?'非表示':'表示'}</label>`:(x.hidden?'非表示':'表示');
+const jsLine=x=>`${esc(x.nationality)}出身の${x.n}名が、${x.pref?esc(x.pref)+'の':''}${esc(x.field)}の企業に入社`;
+async function renderJisseki(refresh){
+  $('#main').innerHTML=`<div class="h1">受入れ実績</div><div class="crumb">CRM の 雇用管理（入社日）から 自動で 作られます。サイトに 出すのは 入社日・国籍・分野・都道府県・人数 だけです（氏名・会社名は 出ません）。</div>
+    <div class="toolbar"><button class="btn" id="jsre">${IC.reload} CRM から 読み直す</button><span id="jsinfo" class="sub" style="align-self:center"></span></div><div id="body"><div class="empty">読み込み中…</div></div>`;
+  $('#jsre').onclick=()=>renderJisseki(true);
+  let d={items:[],error:''}; try{ d=await(await api('/api/tokutei/feed'+(refresh?'?refresh=1':''))).json(); }catch(e){ d.error='読み込みに失敗しました'; }
+  const items=d.items||[], shown=items.filter(x=>!x.hidden).length;
+  $('#jsinfo').textContent=`${items.length} 件（サイトに表示 ${Math.min(shown,60)} 件・最新 60 件まで）`;
+  const edit=can('posts','edit');
+  $('#body').innerHTML=(d.error?`<div class="panel" style="margin-bottom:12px;color:#b3261e">${esc(d.error)}</div>`:'')+(items.length?`<div class="tablewrap hasm"><table><thead><tr><th class="nowrap">入社日</th><th>サイトでの表示</th><th class="nowrap">国籍</th><th class="nowrap">分野</th><th class="nowrap">都道府県</th><th style="text-align:right">人数</th><th class="nowrap">表示</th></tr></thead><tbody>${items.map(x=>`
+    <tr style="${x.hidden?'opacity:.5':''}"><td class="nowrap">${esc(x.date)}</td><td>${jsLine(x)}</td><td class="nowrap">${esc(x.nationality)}</td><td class="nowrap">${esc(x.field)}</td><td class="nowrap">${esc(x.pref||'—')}</td><td style="text-align:right">${x.n}</td>
+    <td class="nowrap">${jsTog(x,edit)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="mcards">${items.map(x=>`<div class="mcard" style="${x.hidden?'opacity:.5':''}"><div class="mbody"><div class="mtop"><b style="white-space:normal;line-height:1.5">${jsLine(x)}</b></div><div class="mfoot"><span>${esc(x.date)}</span><span>${jsTog(x,edit)}</span></div></div></div>`).join('')}</div>`:'<div class="tablewrap"><div class="empty">まだ データが ありません（CRM の 雇用管理 に 入社日 が 入ると 出ます）。</div></div>');
+  document.querySelectorAll('input[data-jsid]').forEach(c=>c.onchange=async()=>{ const r=await api('/api/tokutei/feed/'+c.dataset.jsid,{method:'PUT',body:JSON.stringify({hidden:!c.checked})}); if(!r.ok){ alert('変更に失敗しました'); c.checked=!c.checked; return; } renderJisseki(false); });
 }
 function renderCatMgr(){
   $('#catmgr').innerHTML=`<div class="catmgr">
@@ -926,7 +963,7 @@ function epanel(icon,title,badge,body,open){ return `<div class="epanel${open===
 async function renderEditor(id,noPush){
   if(!noPush) setPath(id?'/posts/'+id:'/posts/new'); setActive('posts'); window.scrollTo(0,0);
   await loadCats();
-  let p={title:'',slug:'',category:'news',subcategory:'',excerpt:'',body:'',cover_image:'',cover_alt:'',cover_caption:'',cover_title:'',lazy_load:true,meta_description:'',seo_title:'',focus_keyword:'',sub_keyword:'',related_keywords:'',canonical_url:'',robots_index:true,robots_follow:true,og_title:'',og_description:'',og_image:'',status:'draft',author:'BIGLIGHT編集部',tags:'',faq:[],cta_blocks:[],jsonld_types:{article:true,breadcrumb:true,organization:true,faq:false,video:false,howto:false},related_articles:'',related_category:'',download_pdf:'',consult_block:false,pinned:false,featured:false,published_at:'',created_at:'',updated_at:''};
+  let p={title:'',slug:'',category:TK?'tokutei':'news',subcategory:'',excerpt:'',body:'',cover_image:'',cover_alt:'',cover_caption:'',cover_title:'',lazy_load:true,meta_description:'',seo_title:'',focus_keyword:'',sub_keyword:'',related_keywords:'',canonical_url:'',robots_index:true,robots_follow:true,og_title:'',og_description:'',og_image:'',status:'draft',author:'BIGLIGHT編集部',tags:'',faq:[],cta_blocks:[],jsonld_types:{article:true,breadcrumb:true,organization:true,faq:false,video:false,howto:false},related_articles:'',related_category:'',download_pdf:'',consult_block:false,pinned:false,featured:false,published_at:'',created_at:'',updated_at:''};
   if(id){ try{ p=Object.assign(p,(await(await api('/api/posts/'+id)).json()).item||{}); }catch(e){} }
   let TAGS=String(p.tags||'').split(',').map(s=>s.trim()).filter(Boolean);
   let RELKW=String(p.related_keywords||'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -942,7 +979,7 @@ async function renderEditor(id,noPush){
     <div class="efg"><label>タイトル <span style="color:#e23b3b">*</span></label><input id="f_title" value="${esc(p.title)}" placeholder="記事のタイトル"></div>
     <div class="efg"><label>スラッグ（URL）</label><div style="display:flex;gap:8px"><input id="f_slug" value="${esc(p.slug)}" placeholder="article-url"><button class="btn" id="autoslug" title="タイトルから生成">${IC.magic}</button></div></div>
     <div class="jgrid">
-      <div class="efg"><label>カテゴリ</label><div style="display:flex;gap:8px"><select id="f_cat">${catOpts}</select><button class="btn" id="catbtn2">管理</button></div></div>
+      <div class="efg"><label>カテゴリ</label><div style="display:flex;gap:8px"><select id="f_cat">${catOpts}</select><button class="btn" id="catbtn2"${TK?' style="display:none"':''}>管理</button></div></div>
       <div class="efg"><label>サブカテゴリ</label><input id="f_subcat" value="${esc(p.subcategory)}"></div>
     </div>
     <div class="jgrid">
@@ -964,7 +1001,7 @@ async function renderEditor(id,noPush){
     <div class="efg"><label>フォーカスキーワード</label><input id="f_kw" value="${esc(p.focus_keyword)}" placeholder="例）特定技能 介護"></div>
     <div class="efg"><label>サブキーワード</label><input id="f_subkw" value="${esc(p.sub_keyword)}"></div>
     <div class="efg"><label>関連キーワード <span class="hint">（Enter で追加）</span></label><div class="tagwrap" id="relkwWrap"><span id="relkwChips"></span><input id="f_relkw" placeholder="Enter で追加"></div></div>
-    <div class="efg"><label>Canonical URL</label><input id="f_canon" value="${esc(p.canonical_url)}" placeholder="https://biglight.jp/…（空欄=自動）"></div>
+    <div class="efg"><label>Canonical URL</label><input id="f_canon" value="${esc(p.canonical_url)}" placeholder="https://${PUB.host}/…（空欄=自動）"></div>
     <div class="jgrid">
       <div class="efg"><label>Robots（インデックス）</label><div class="seg" id="segIdx"><button data-v="1" class="${robotsIdx?'on':''}">Index</button><button data-v="0" class="${!robotsIdx?'on':''}">Noindex</button></div></div>
       <div class="efg"><label>Robots（フォロー）</label><div class="seg" id="segFol"><button data-v="1" class="${robotsFol?'on':''}">Follow</button><button data-v="0" class="${!robotsFol?'on':''}">Nofollow</button></div></div>
@@ -993,7 +1030,7 @@ async function renderEditor(id,noPush){
     <div class="efg"><label>関連カテゴリ</label><input id="f_relcat" value="${esc(p.related_category)}" placeholder="カテゴリ名"></div>
     <div class="efg"><label>ダウンロード資料（PDF URL）</label><input id="f_dlpdf" value="${esc(p.download_pdf)}" placeholder="https://…/資料.pdf"></div>
     <div>${tg('f_consult','記事末尾に相談予約フォームを表示',p.consult_block)}</div>`;
-  $('#main').innerHTML=`<div class="h1">${id?'記事を編集':'記事を作成'}</div><div class="crumb">SEO標準エディタ（公開先: biglight.jp/news/）</div>
+  $('#main').innerHTML=`<div class="h1">${id?'記事を編集':'記事を作成'}</div><div class="crumb">SEO標準エディタ（公開先: ${PUB.host}${PUB.path}）</div>
     ${epanel(IC.doc,'基本情報','',basic,true)}
     ${epanel(IC.search,'SEO設定','RankMath',seo,true)}
     ${epanel(IC.image,'アイキャッチ画像','',cover,true)}
@@ -1004,7 +1041,7 @@ async function renderEditor(id,noPush){
     ${epanel(IC.link,'関連コンテンツ','',related,false)}
     ${epanel(IC.mega,'CTA ブロック','',`<div id="ctaList"></div><button class="addrow" id="ctaAdd">＋ CTAを追加</button>`,false)}
     ${epanel(IC.puzzle,'構造化データ（JSON-LD）','自動生成',jld,false)}
-    ${epanel(IC.eye,'Google プレビュー','',`<div class="serp"><div class="serp-url">biglight.jp › news › <span id="sp_slug">slug</span></div><div class="serp-title" id="sp_title">タイトル</div><div class="serp-desc" id="sp_desc"></div></div>`,true)}
+    ${epanel(IC.eye,'Google プレビュー','',`<div class="serp"><div class="serp-url">${PUB.host} › ${PUB.path.replace(/\//g,"")} › <span id="sp_slug">slug</span></div><div class="serp-title" id="sp_title">タイトル</div><div class="serp-desc" id="sp_desc"></div></div>`,true)}
     ${epanel(IC.shield,'SEOスコア / チェックリスト','',`<div class="scorecard"><div class="ring" id="seoRing"><b id="ringN">0<small>/100</small></b></div><div style="flex:1;min-width:260px"><div id="seoVerdict" style="font-weight:800;margin-bottom:4px"></div><ul class="chk2" id="chkList" style="margin:0;padding:0"></ul></div></div>`,true)}
     <div class="estatusbar">
       <button class="btn" id="back">${IC.back} 一覧へ</button>
@@ -1149,7 +1186,7 @@ async function renderEditor(id,noPush){
   $('#sched').onclick=()=>save('scheduled');
   $('#dup').onclick=async()=>{ const body=collect('draft'); body.title=(body.title||'記事')+'（コピー）'; body.slug=''; const r=await api('/api/posts',{method:'POST',body:JSON.stringify(body)}); const dd=await r.json(); if(r.ok){ alert('複製しました（下書き）'); renderEditor(dd.item.id); } else alert('複製に失敗: '+(dd.error||'')); };
   if(id) $('#del').onclick=async()=>{ if(!confirm('この記事を削除しますか？'))return; await api('/api/posts/'+id,{method:'DELETE'}); renderPosts(); };
-  $('#prev').onclick=()=>{ const d=collect(statusVal); openModal(`<h3>プレビュー</h3><div style="max-height:70vh;overflow:auto"><div class="serp" style="margin-bottom:14px"><div class="serp-url">biglight.jp › news › ${esc(d.slug||'slug')}</div><div class="serp-title">${esc(d.seo_title||d.title)}</div><div class="serp-desc">${esc(d.meta_description||d.excerpt)}</div></div>${d.cover_image?`<img src="${esc(d.cover_image)}" style="max-width:100%;border-radius:10px;margin-bottom:12px">`:''}<h2 style="color:var(--navy)">${esc(d.title)}</h2><div style="line-height:1.8">${d.body}</div></div><div class="modal-actions"><button class="btn" onclick="closeModal()">閉じる</button></div>`); };
+  $('#prev').onclick=()=>{ const d=collect(statusVal); openModal(`<h3>プレビュー</h3><div style="max-height:70vh;overflow:auto"><div class="serp" style="margin-bottom:14px"><div class="serp-url">${PUB.host} › ${PUB.path.replace(/\//g,"")} › ${esc(d.slug||'slug')}</div><div class="serp-title">${esc(d.seo_title||d.title)}</div><div class="serp-desc">${esc(d.meta_description||d.excerpt)}</div></div>${d.cover_image?`<img src="${esc(d.cover_image)}" style="max-width:100%;border-radius:10px;margin-bottom:12px">`:''}<h2 style="color:var(--navy)">${esc(d.title)}</h2><div style="line-height:1.8">${d.body}</div></div><div class="modal-actions"><button class="btn" onclick="closeModal()">閉じる</button></div>`); };
 }
 
 /* ===== メールテンプレート・資料（問い合わせ／資料請求 から開く） ===== */
