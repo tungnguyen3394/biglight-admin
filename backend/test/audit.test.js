@@ -574,7 +574,7 @@ async function call(p, opt) {
     const crmGot = [];
     const crm2 = http.createServer((q, w) => { crmGot.push(q.headers['x-library-key']); w.setHeader('Content-Type', 'application/json');
       if (q.url !== '/public/tokutei-feed' || q.headers['x-library-key'] !== 'k'.repeat(40)) { w.statusCode = 401; return w.end('{}'); }
-      w.end(JSON.stringify({ items: [{ id: 'aaaaaaaaaaaaaaaa', date: '2026-12-01', nationality: 'ベトナム', field: '工業製品製造業', pref: '愛知県', n: 2, name: '漏れてはいけない' }, { id: 'bbbbbbbbbbbbbbbb', date: '2026-11-20', nationality: 'ネパール', field: '介護', pref: '岐阜県', n: 1 }] })); });
+      w.end(JSON.stringify({ items: [{ id: 'aaaaaaaaaaaaaaaa', kind: '内定', date: '2026-12-01', nationality: 'ベトナム', field: '工業製品製造業', pref: '愛知県', n: 2, name: '漏れてはいけない' }, { id: 'bbbbbbbbbbbbbbbb', date: '2026-11-20', nationality: 'ネパール', field: '介護', pref: '岐阜県', n: 1 }] })); });
     await new Promise(r => crm2.listen(PORT + 800, '127.0.0.1', r));
     srv.kill(); await new Promise(r => srv.on('exit', r));
     await startServer({ CRM_LIBRARY_URL: 'http://127.0.0.1:' + (PORT + 800), CRM_LIBRARY_KEY: 'k'.repeat(40) });
@@ -582,6 +582,7 @@ async function call(p, opt) {
     assert.strictEqual(a1.json.items.length, 2); assert.ok(!a1.text.includes('漏れて')); assert.strictEqual(crmGot[0], 'k'.repeat(40));
     assert.strictEqual((await call('/api/tokutei/feed')).status, 401);
     assert.strictEqual((await call('/api/tokutei/feed/aaaaaaaaaaaaaaaa', { method: 'PUT', cookie: A, body: { hidden: true } })).status, 200);
+    assert.strictEqual(a1.json.items[0].kind, '内定'); assert.strictEqual(a1.json.items[1].kind, '入社');
     const pub = (await call('/api/public/tokutei/feed')).json.items; assert.deepStrictEqual(pub.map(x => x.id), ['bbbbbbbbbbbbbbbb']);
     assert.ok(!JSON.stringify(pub).includes('漏れて'));
     assert.strictEqual((await call('/api/tokutei/feed/zz', { method: 'PUT', cookie: A, body: { hidden: true } })).status, 400);

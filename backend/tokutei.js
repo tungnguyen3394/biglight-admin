@@ -25,7 +25,7 @@ module.exports = function mountTokutei(app, d) {
     return FEED;
   }
   const hiddenSet = async () => new Set(((await pool.query("SELECT val FROM app_meta WHERE key='tokutei_feed_hidden'")).rows[0] || {}).val || []);
-  const clean = (x) => ({ id: String(x.id || ''), date: String(x.date || ''), nationality: String(x.nationality || ''), field: String(x.field || ''), pref: String(x.pref || ''), n: Math.max(1, parseInt(x.n, 10) || 1) });
+  const clean = (x) => ({ id: String(x.id || ''), kind: x.kind === '内定' ? '内定' : '入社', date: String(x.date || ''), nationality: String(x.nationality || ''), field: String(x.field || ''), pref: String(x.pref || ''), n: Math.max(1, parseInt(x.n, 10) || 1) });
 
   // ---- 管理画面 ----
   app.get('/api/tokutei/feed', requireAuth, async (req, res) => {
