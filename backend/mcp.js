@@ -90,10 +90,11 @@ module.exports = function mountMcp(app, deps) {
   const shapeDl = r => ({ id: r.id, kind: 'download', recipient_key: 'download:' + r.id, company: r.company, name: r.name, email: r.email, interest: r.interest, note: r.note, spam: r.spam || null, created_at: r.created_at, last_mail_at: r.last_mail_at || null, mail_count: r.mail_count || 0, sent_note: r.sent_note || null });
   const q = (rows, s, fields) => { if (!s) return rows; const t = String(s).toLowerCase(); return rows.filter(r => fields.some(f => String(r[f] || '').toLowerCase().includes(t))); };
   const lim = (rows, n, d = 50) => rows.slice(0, Math.max(1, Math.min(500, toInt(n) || d)));
-  const POST_FIELDS = ['slug', 'title', 'category', 'subcategory', 'excerpt', 'body', 'cover_image', 'cover_alt', 'cover_caption', 'meta_description', 'seo_title', 'focus_keyword', 'sub_keyword', 'related_keywords', 'canonical_url', 'og_title', 'og_description', 'og_image', 'author', 'tags', 'faq', 'cta_blocks', 'related_articles', 'related_category', 'download_pdf', 'consult_block', 'pinned', 'featured', 'robots_index', 'robots_follow'];
+  const POST_FIELDS = ['site', 'slug', 'title', 'category', 'subcategory', 'excerpt', 'body', 'cover_image', 'cover_alt', 'cover_caption', 'meta_description', 'seo_title', 'focus_keyword', 'sub_keyword', 'related_keywords', 'canonical_url', 'og_title', 'og_description', 'og_image', 'author', 'tags', 'faq', 'cta_blocks', 'related_articles', 'related_category', 'download_pdf', 'consult_block', 'pinned', 'featured', 'robots_index', 'robots_follow'];
   const postProps = {
     title: { type: 'string' }, slug: { type: 'string', description: 'URL slug (a-z0-9-). Omitted → generated.' },
-    category: { type: 'string', description: 'category slug from admin_list_categories (news / magazine / seido …)' }, subcategory: { type: 'string' },
+    site: { type: 'string', enum: ['tokutei', 'corp'], description: 'Where the post is shown (掲載先). "tokutei" = 特定技能ノート https://tokutei.biglight.jp/articles/<slug>/ — every article about the 特定技能 / 育成就労 system, HR know-how, SEO articles (the former HR Magazine). "corp" = https://biglight.jp/news/<slug>/ — company announcements (お知らせ・プレス) only. Omitted on create → "corp" only when category is news/press, otherwise "tokutei".' },
+    category: { type: 'string', description: 'site=tokutei: one of tokutei (特定技能) / ikusei (育成就労) / seido (制度改正) / teichaku (定着・労務) / bunya (分野別); anything else is stored as tokutei. site=corp: slug from admin_list_categories with site=corp (news …); HR Magazine is not accepted on corp.' }, subcategory: { type: 'string' },
     excerpt: { type: 'string' }, body: { type: 'string', description: 'Article body as HTML (h2/h3/p/ul/table…). Internal links: only real biglight.jp / job.biglight.jp pages.' },
     cover_image: { type: 'string' }, cover_alt: { type: 'string' }, cover_caption: { type: 'string' },
     meta_description: { type: 'string', description: '120–160 chars' }, seo_title: { type: 'string', description: '≤60 chars' }, focus_keyword: { type: 'string' }, sub_keyword: { type: 'string' }, related_keywords: { type: 'string', description: 'comma separated' },
@@ -105,7 +106,7 @@ module.exports = function mountMcp(app, deps) {
     consult_block: { type: 'boolean' }, pinned: { type: 'boolean' }, featured: { type: 'boolean' }, robots_index: { type: 'boolean' }, robots_follow: { type: 'boolean' },
   };
   const pickPost = a => { const o = {}; for (const k of POST_FIELDS) if (a[k] !== undefined) o[k] = a[k]; return o; };
-  const shapePostRow = p => ({ id: p.id, slug: p.slug, title: p.title, category: p.category, status: p.status, published_at: p.published_at, updated_at: p.updated_at, views: p.views, author: p.author, tags: p.tags, url: SITE_ORIGIN + '/news/' + p.slug + '/' });
+  const shapePostRow = p => ({ id: p.id, slug: p.slug, title: p.title, category: p.category, status: p.status, published_at: p.published_at, updated_at: p.updated_at, views: p.views, author: p.author, tags: p.tags, site: p.site || 'corp', url: p.site === 'tokutei' ? 'https://tokutei.biglight.jp/articles/' + p.slug + '/' : SITE_ORIGIN + '/news/' + p.slug + '/' });
 
   // ---------- bảng tool ----------
   const TOOLS = [
@@ -121,12 +122,12 @@ module.exports = function mountMcp(app, deps) {
       run: async (ctx, a) => { let rows = (await callRoute(ctx, 'get', '/api/downloads')).items; if (a.unsent_only) rows = rows.filter(r => !r.last_mail_at); return { items: lim(q(rows, a.q, ['company', 'name', 'email', 'interest', 'note']), a.limit).map(shapeDl) }; } },
     { name: 'admin_get_download', title: '資料請求詳細', scope: 'read', description: 'One download lead with its mail history.', inputSchema: obj({ id: { type: 'integer' } }, ['id']),
       run: async (ctx, a) => { const r = (await callRoute(ctx, 'get', '/api/downloads')).items.find(x => String(x.id) === String(a.id)); if (!r) throw new ToolError('not_found', 404); const logs = (await callRoute(ctx, 'get', '/api/mail/logs', { query: { kind: 'download', id: String(a.id) } })).items; return { ...shapeDl(r), mail_logs: logs }; } },
-    { name: 'admin_list_posts', title: '記事一覧', scope: 'read', description: 'Posts (お知らせ・HR Magazine) on biglight.jp/news/. Metadata only; use admin_get_post for the body.',
-      inputSchema: obj({ status: { type: 'string', enum: ['draft', 'published', 'scheduled'] }, q: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 500 } }),
-      run: async (ctx, a) => { let rows = (await callRoute(ctx, 'get', '/api/posts')).items; if (a.status) rows = rows.filter(r => r.status === a.status); return { items: lim(q(rows, a.q, ['title', 'slug', 'tags']), a.limit, 100).map(shapePostRow) }; } },
+    { name: 'admin_list_posts', title: '記事一覧', scope: 'read', description: 'Posts of both sites: site=tokutei → 特定技能ノート (tokutei.biglight.jp/articles/), site=corp → biglight.jp/news/ (お知らせ). No site → both; each row has site + url. Metadata only; use admin_get_post for the body.',
+      inputSchema: obj({ site: { type: 'string', enum: ['tokutei', 'corp'] }, status: { type: 'string', enum: ['draft', 'published', 'scheduled'] }, q: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 500 } }),
+      run: async (ctx, a) => { let rows = (await callRoute(ctx, 'get', '/api/posts', { query: a.site ? { site: String(a.site) } : {} })).items; if (a.status) rows = rows.filter(r => r.status === a.status); return { items: lim(q(rows, a.q, ['title', 'slug', 'tags']), a.limit, 100).map(shapePostRow) }; } },
     { name: 'admin_get_post', title: '記事詳細', scope: 'read', description: 'Full post including HTML body and SEO fields.', inputSchema: obj({ id: { type: 'integer' } }, ['id']),
       run: async (ctx, a) => (await callRoute(ctx, 'get', '/api/posts/:id', { params: { id: String(a.id) } })).item },
-    { name: 'admin_list_categories', title: 'カテゴリ', scope: 'read', description: 'Post categories (slug + name).', inputSchema: obj({}), run: ctx => callRoute(ctx, 'get', '/api/categories') },
+    { name: 'admin_list_categories', title: 'カテゴリ', scope: 'read', description: 'Post categories (slug + name) of one site: site=tokutei (default) → the 5 fixed categories of 特定技能ノート; site=corp → categories of biglight.jp/news/.', inputSchema: obj({ site: { type: 'string', enum: ['tokutei', 'corp'] } }), run: (ctx, a) => callRoute(ctx, 'get', '/api/categories', { query: { site: a && a.site === 'corp' ? 'corp' : 'tokutei' } }) },
     { name: 'admin_list_materials', title: '添付資料', scope: 'read', description: 'Attachment library (PDF files / external links) used in mails. Use ids in attach_ids.', inputSchema: obj({}),
       run: async ctx => ({ items: (await callRoute(ctx, 'get', '/api/materials')).items.map(m => ({ id: m.id, name: m.name, category: m.category, type: m.filename ? 'file' : 'link', size: m.size, link_url: m.link_url })) }) },
     { name: 'admin_list_mail_templates', title: 'メールテンプレート', scope: 'read', description: 'Mail templates with variables {{company_name}} {{contact_name}} {{today}} {{sales_name}} {{phone}} {{email}} {{industry}}.', inputSchema: obj({}),
@@ -160,7 +161,7 @@ module.exports = function mountMcp(app, deps) {
       run: async (ctx, a) => { const future = a.published_at && new Date(a.published_at).getTime() > Date.now(); const r = await callRoute(ctx, 'put', '/api/posts/:id', { params: { id: String(a.id) }, body: { status: future ? 'scheduled' : 'published', ...(a.published_at ? { published_at: a.published_at } : {}) } }); return shapePostRow(r.item); } },
     { name: 'admin_unpublish_post', title: '記事を下書きに戻す', scope: 'publish', description: 'Set a post back to draft (removes it from the site).', inputSchema: obj({ id: { type: 'integer' } }, ['id']),
       run: async (ctx, a) => shapePostRow((await callRoute(ctx, 'put', '/api/posts/:id', { params: { id: String(a.id) }, body: { status: 'draft' } })).item) },
-    { name: 'admin_regenerate_site', title: '公開サイト再生成', scope: 'publish', description: 'Regenerate biglight.jp/news/ static pages + sitemap.', inputSchema: obj({}), run: ctx => callRoute(ctx, 'post', '/api/news/regenerate') },
+    { name: 'admin_regenerate_site', title: '公開サイト再生成', scope: 'publish', description: 'Regenerate biglight.jp/news/ static pages + sitemap (site=corp posts only; 特定技能ノート rebuilds itself about every 10 minutes).', inputSchema: obj({}), run: ctx => callRoute(ctx, 'post', '/api/news/regenerate') },
 
     { name: 'admin_send_mail', title: 'メール送信', scope: 'mail', destructive: true, description: 'SEND a real e-mail from the key creator\'s Gmail (GAS) or server SMTP to ONE recipient. Variables filled, signature/link materials appended, file materials attached, logged in 送信履歴. Call admin_preview_mail first and get the person\'s OK.',
       inputSchema: obj({ recipient_key: { type: 'string', description: '"inquiry:<id>" or "download:<id>" (preferred)' }, to: { type: 'string', description: 'raw address when no recipient_key' }, to_name: { type: 'string' }, to_company: { type: 'string' },
@@ -247,7 +248,7 @@ module.exports = function mountMcp(app, deps) {
         return ok({ protocolVersion: MCP_VERSIONS.includes(want) ? want : MCP_VERSIONS[0], capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'biglight-admin', title: 'BIGLIGHT 管理画面 (admin.biglight.jp)', version: '2026-09-24' },
           instructions: 'BIGLIGHT株式会社 corporate-site back office: contact-form inquiries (お問い合わせ), document-request leads (資料請求), ' +
-            'posts for biglight.jp/news/ (お知らせ・HR Magazine, SEO fields), mail templates / signatures / attachment library and a sent-mail log. ' +
+            'posts for two sites chosen per post with "site" (tokutei = 特定技能ノート tokutei.biglight.jp/articles/, all 特定技能 / 育成就労 / HR articles; corp = biglight.jp/news/, company announcements only), mail templates / signatures / attachment library and a sent-mail log. ' +
             'You act on behalf of the person who created this key (' + ctx.user.name + ') with at most their permissions; scopes of this key: ' + ctx.scopes.join(', ') + '. ' +
             'Articles: write Japanese HTML, always fill seo_title / meta_description / focus_keyword / excerpt / tags, only link to pages that exist; ' +
             'admin_create_post always creates a DRAFT — publishing needs the publish scope and an explicit request. ' +

@@ -182,7 +182,7 @@ async function call(p, opt) {
     '<div class="nembed"><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" allowfullscreen></iframe></div><div class="ncallout">注意</div>';
   let pid = null;
   await ok('staff tạo bài chứa <script>/onerror/javascript:/iframe lạ → lưu bản ĐÃ LỌC, giữ phần hợp lệ', async () => {
-    const r = await call('/api/posts', { method: 'POST', cookie: S, body: { title: 'テスト記事', slug: 'test-xss', body: EVIL, status: 'published' } });
+    const r = await call('/api/posts', { method: 'POST', cookie: S, body: { site: 'corp', title: 'テスト記事', slug: 'test-xss', body: EVIL, status: 'published' } });
     assert.strictEqual(r.status, 200, r.text); pid = r.json.item.id;
     const b = (await pool.query('SELECT body FROM posts WHERE id=$1', [pid])).rows[0].body;
     assert.ok(!/<script|onerror|onclick|javascript:|evil\.example/i.test(b), b);
@@ -531,53 +531,79 @@ async function call(p, opt) {
     assert.strictEqual((await call('/api/mail/logs/1')).status, 401);
   });
 
-  console.log('\n2026-12-12 特定技能ノート（tokutei.biglight.jp/admin）');
+  console.log('\n2026-12-12 一つの 管理画面・記事の 掲載先（特定技能ノート / biglight.jp）');
   const hreq = (host, p, o) => new Promise((ok2, ng) => { o = o || {}; const body = o.body === undefined ? null : JSON.stringify(o.body);
     const rq = http.request({ host: '127.0.0.1', port: PORT, path: p, method: o.method || 'GET', headers: Object.assign({ Host: host, 'Content-Type': 'application/json' }, o.cookie ? { Cookie: o.cookie } : {}, body ? { 'Content-Length': Buffer.byteLength(body) } : {}) }, rs => {
       let d = ''; rs.on('data', c => d += c); rs.on('end', () => { let j = null; try { j = JSON.parse(d); } catch (e) {} ok2({ status: rs.statusCode, headers: rs.headers, text: d, json: j }); }); });
     rq.on('error', ng); if (body) rq.write(body); rq.end(); });
   const TKH = 'tokutei.biglight.jp';
-  let TKC = '', TKID = null, TKSLUG = '';
-  await ok('tokutei: /admin 以外は 404・/admin/ は 前置き付きの 画面', async () => {
+  let TKID = null, TKSLUG = '';
+  await ok('tokutei.biglight.jp/admin は admin.biglight.jp へ 移動・それ以外は 404', async () => {
     assert.strictEqual((await hreq(TKH, '/api/me')).status, 404);
     assert.strictEqual((await hreq(TKH, '/')).status, 404);
-    const r = await hreq(TKH, '/admin/');
-    assert.strictEqual(r.status, 200); assert.ok(r.text.includes('window.BL_SITE={base:"/admin",site:"tokutei"}')); assert.ok(r.text.includes('src="/admin/vendor/quill.min.js"'));
-    const c = (await hreq(TKH, '/admin/api/config')).json; assert.strictEqual(c.site, 'tokutei'); assert.strictEqual(c.googleClientId, ''); assert.ok(/\/auth\/handoff\/tokutei$/.test(c.handoff));
-    assert.strictEqual((await hreq(TKH, '/admin/auth/google', { method: 'POST', body: {} })).status, 404);
-    const cr = await call('/'); assert.ok(!cr.text.includes('window.BL_SITE={base'), 'admin.biglight.jp に 前置きが 入った');
+    const r = await hreq(TKH, '/admin/'); assert.strictEqual(r.status, 302); assert.strictEqual(r.headers.location, 'https://admin.biglight.jp/posts');
+    assert.strictEqual((await hreq(TKH, '/admin/posts/12')).headers.location, 'https://admin.biglight.jp/posts/12');
+    assert.strictEqual((await hreq(TKH, '/admin/jisseki')).headers.location, 'https://admin.biglight.jp/jisseki');
+    assert.strictEqual((await hreq(TKH, '/admin/api/posts', { cookie: A })).headers.location, 'https://admin.biglight.jp/');
+    assert.strictEqual((await hreq(TKH, '/admin/auth/google', { method: 'POST', body: {} })).status, 302);
+    assert.strictEqual((await call('/auth/handoff/tokutei', { cookie: A })).status, 404);
+    const cr = await call('/'); assert.ok(!cr.text.includes('window.BL_SITE={base')); assert.ok(cr.text.includes('id="navJisseki"'));
+    assert.strictEqual((await call('/api/config')).json.site, 'corp');
   });
-  await ok('tokutei: ログインは admin.biglight.jp からの 1 回限りの 券', async () => {
-    const n = await hreq('admin.biglight.jp', '/auth/handoff/tokutei');
-    assert.strictEqual(n.status, 302); assert.strictEqual(n.headers.location, '/?next=tokutei');
-    const h = await hreq('admin.biglight.jp', '/auth/handoff/tokutei', { cookie: A });
-    assert.strictEqual(h.status, 302); const m = String(h.headers.location).match(/^https:\/\/tokutei\.biglight\.jp\/admin\/auth\/handoff\?t=([0-9a-f]{48})$/); assert.ok(m, h.headers.location);
-    assert.strictEqual((await hreq(TKH, '/admin/auth/handoff/tokutei', { cookie: A })).status, 404);
-    const g = await hreq(TKH, '/admin/auth/handoff?t=' + m[1]);
-    assert.strictEqual(g.status, 302); assert.strictEqual(g.headers.location, '/admin/');
-    TKC = String((g.headers['set-cookie'] || [])[0] || '').split(';')[0]; assert.ok(TKC.startsWith('connect.sid='));
-    assert.strictEqual((await hreq(TKH, '/admin/api/me', { cookie: TKC })).json.user.email, ADMIN);
-    const again = await hreq(TKH, '/admin/auth/handoff?t=' + m[1]); assert.strictEqual(again.headers.location, '/admin/?login=expired');
-    assert.strictEqual((await hreq(TKH, '/admin/auth/handoff?t=' + 'a'.repeat(48))).headers.location, '/admin/?login=expired');
-  });
-  await ok('tokutei: 記事は site=tokutei・biglight.jp/news/ に 出ない・互いに 見えない', async () => {
-    const c = await hreq(TKH, '/admin/api/posts', { method: 'POST', cookie: TKC, body: { title: '特定技能ノートのテスト記事', slug: 'tk-test-post', status: 'published', body: '<p>本文 <a href="/articles/x/">内部</a></p>', category: 'seido' } });
-    assert.strictEqual(c.status, 200, c.text); assert.strictEqual(c.json.item.site, 'tokutei'); TKID = c.json.item.id; TKSLUG = c.json.item.slug;
-    const tl = (await hreq(TKH, '/admin/api/posts', { cookie: TKC })).json.items; assert.ok(tl.length >= 1 && tl.every(x => x.site === 'tokutei'));
-    const cl = (await call('/api/posts', { cookie: A })).json.items; assert.ok(!cl.some(x => x.id === TKID)); assert.ok(cl.every(x => x.site === 'corp'));
-    assert.strictEqual((await call('/api/posts/' + TKID, { cookie: A })).status, 404);
-    assert.strictEqual((await call('/api/posts/' + TKID, { method: 'DELETE', cookie: A })).status, 404);
+  await ok('掲載先: 特定技能ノート の 記事は biglight.jp/news/ に 出ない・一覧は 掲載先で 絞れる', async () => {
+    const c = await call('/api/posts', { method: 'POST', cookie: A, body: { site: 'tokutei', title: '特定技能ノートのテスト記事', slug: 'tk-test-post', status: 'published', body: '<h2>見出し</h2><p>本文 <a href="/articles/x/">内部</a></p>', category: 'seido', faq: [{ q: '質問', a: '答え' }] } });
+    assert.strictEqual(c.status, 200, c.text); assert.strictEqual(c.json.item.site, 'tokutei'); assert.strictEqual(c.json.item.category, 'seido'); TKID = c.json.item.id; TKSLUG = c.json.item.slug;
+    const tl = (await call('/api/posts?site=tokutei', { cookie: A })).json.items; assert.ok(tl.some(x => x.id === TKID) && tl.every(x => x.site === 'tokutei'));
+    const cl = (await call('/api/posts?site=corp', { cookie: A })).json.items; assert.ok(!cl.some(x => x.id === TKID)); assert.ok(cl.every(x => x.site === 'corp'));
+    assert.ok((await call('/api/posts', { cookie: A })).json.items.some(x => x.id === TKID));
+    assert.strictEqual((await call('/api/posts/' + TKID, { cookie: A })).json.item.site, 'tokutei');
     await sleep(500); assert.ok(!fs.existsSync(path.join(SITE, 'news', TKSLUG)), 'biglight.jp/news に 書かれた');
-    const cats = (await hreq(TKH, '/admin/api/categories', { cookie: TKC })).json.items.map(x => x.slug); assert.deepStrictEqual(cats, ['tokutei', 'ikusei', 'seido', 'teichaku', 'bunya']);
-    assert.strictEqual((await hreq(TKH, '/admin/api/categories', { method: 'POST', cookie: TKC, body: { name: 'x' } })).status, 400);
+    const cats = (await call('/api/categories?site=tokutei', { cookie: A })).json.items.map(x => x.slug); assert.deepStrictEqual(cats, ['tokutei', 'ikusei', 'seido', 'teichaku', 'bunya']);
+    assert.ok(!(await call('/api/categories?site=corp', { cookie: A })).json.items.some(x => x.slug === 'magazine'));
     const lt = (await call('/api/posts/latest')).json.items; assert.ok(!lt.some(x => x.slug === TKSLUG));
   });
-  await ok('公開 API: 公開済みの tokutei 記事だけ・tokutei 側からは 404', async () => {
+  await ok('掲載先 の 決まり: 書かなければ お知らせ だけ biglight.jp・HR Magazine は 特定技能ノート・biglight.jp に HR Magazine は 置けない', async () => {
+    const mk = async (b) => call('/api/posts', { method: 'POST', cookie: A, body: Object.assign({ title: '掲載先テスト', body: '<p>x</p>' }, b) });
+    const a1 = await mk({ slug: 'site-rule-news', category: 'news' }); assert.strictEqual(a1.json.item.site, 'corp'); assert.strictEqual(a1.json.item.category, 'news');
+    const a2 = await mk({ slug: 'site-rule-mag', category: 'magazine' }); assert.strictEqual(a2.json.item.site, 'tokutei'); assert.strictEqual(a2.json.item.category, 'tokutei');
+    const a3 = await mk({ slug: 'site-rule-none' }); assert.strictEqual(a3.json.item.site, 'tokutei'); assert.strictEqual(a3.json.item.category, 'tokutei');
+    const a4 = await mk({ slug: 'site-rule-bad', site: 'corp', category: 'magazine' }); assert.strictEqual(a4.status, 400); assert.ok(/特定技能ノート/.test(a4.json.error));
+    assert.strictEqual((await mk({ slug: 'site-rule-x', site: 'other' })).status, 400);
+    // 編集で 掲載先を 変える: tokutei → corp で /news/ に 出る、戻すと 消える
+    const pub = await call('/api/posts/' + a3.json.item.id, { method: 'PUT', cookie: A, body: { site: 'corp', category: 'news', status: 'published' } });
+    assert.strictEqual(pub.status, 200, pub.text); assert.strictEqual(pub.json.item.site, 'corp'); await sleep(600);
+    assert.ok(fs.existsSync(path.join(SITE, 'news', 'site-rule-none', 'index.html')));
+    const back = await call('/api/posts/' + a3.json.item.id, { method: 'PUT', cookie: A, body: { site: 'tokutei' } });
+    assert.strictEqual(back.json.item.site, 'tokutei'); assert.strictEqual(back.json.item.category, 'tokutei'); assert.strictEqual(back.json.item.status, 'published'); await sleep(600);
+    assert.ok(!fs.existsSync(path.join(SITE, 'news', 'site-rule-none')), '掲載先を 変えても biglight.jp/news に 残った');
+    // 掲載先を 書かない 編集は そのまま
+    assert.strictEqual((await call('/api/posts/' + a1.json.item.id, { method: 'PUT', cookie: A, body: { title: '掲載先テスト 2' } })).json.item.site, 'corp');
+    for (const x of [a1, a2, a3]) await call('/api/posts/' + x.json.item.id, { method: 'DELETE', cookie: A });
+  });
+  await ok('公開 API: 公開済みの 特定技能ノート 記事だけ・本文は 見出し id 付き・faq は 配列', async () => {
     const r = await call('/api/public/tokutei/posts'); assert.strictEqual(r.status, 200);
-    assert.ok(r.json.items.some(x => x.slug === TKSLUG)); assert.ok(!('id' in r.json.items[0]));
-    await hreq(TKH, '/admin/api/posts/' + TKID, { method: 'PUT', cookie: TKC, body: { status: 'draft' } });
+    const it = r.json.items.find(x => x.slug === TKSLUG); assert.ok(it); assert.ok(!('id' in it)); assert.ok(!('lazy_load' in it));
+    assert.ok(it.body.includes('<h2 id="toc-1">見出し</h2>'), it.body); assert.deepStrictEqual(it.faq, [{ q: '質問', a: '答え' }]);
+    await call('/api/posts/' + TKID, { method: 'PUT', cookie: A, body: { status: 'draft' } });
     assert.ok(!(await call('/api/public/tokutei/posts')).json.items.some(x => x.slug === TKSLUG));
-    assert.strictEqual((await hreq(TKH, '/admin/api/public/tokutei/posts')).status, 404);
+  });
+  await ok('HR Magazine の 記事は 起動時に 1 回だけ 特定技能ノート へ 移る（slug・日付は そのまま）', async () => {
+    const pg = new Pool({ connectionString: DB });
+    try {
+      await pg.query("INSERT INTO posts(slug,title,category,status,published_at,updated_at,site,body,tags) VALUES('mag-old-1','育成就労制度とは',$1,'published','2026-10-01','2026-10-02','corp','<p>a</p>',''),('mag-old-2','特定技能の費用',$1,'published','2026-10-03','2026-10-04','corp','<p>b</p>',''),('news-old-1','年末年始のお知らせ','news','published','2026-10-05','2026-10-05','corp','<p>c</p>','')", ['magazine']);
+      await pg.query("DELETE FROM app_meta WHERE key='posts_magazine_moved'");
+      fs.mkdirSync(path.join(SITE, 'news', 'mag-old-1'), { recursive: true }); fs.writeFileSync(path.join(SITE, 'news', 'mag-old-1', 'index.html'), 'old');
+      srv.kill(); await new Promise(r => srv.on('exit', r)); await startServer(); await sleep(800);
+      const rows = (await pg.query("SELECT slug,site,category,to_char(updated_at,'YYYY-MM-DD') u FROM posts WHERE slug IN ('mag-old-1','mag-old-2','news-old-1') ORDER BY slug")).rows;
+      assert.deepStrictEqual(rows, [{ slug: 'mag-old-1', site: 'tokutei', category: 'ikusei', u: '2026-10-02' }, { slug: 'mag-old-2', site: 'tokutei', category: 'tokutei', u: '2026-10-04' }, { slug: 'news-old-1', site: 'corp', category: 'news', u: '2026-10-05' }]);
+      assert.ok(!fs.existsSync(path.join(SITE, 'news', 'mag-old-1')), '旧サイトの ページが 残った');
+      assert.ok(fs.existsSync(path.join(SITE, 'news', 'news-old-1', 'index.html')));
+      // 2 回目は 動かない
+      await pg.query("UPDATE posts SET site='corp', category='magazine' WHERE slug='mag-old-2'");
+      srv.kill(); await new Promise(r => srv.on('exit', r)); await startServer(); await sleep(500);
+      assert.strictEqual((await pg.query("SELECT site FROM posts WHERE slug='mag-old-2'")).rows[0].site, 'corp');
+      await pg.query("DELETE FROM posts WHERE slug IN ('mag-old-1','mag-old-2','news-old-1')");
+    } finally { await pg.end(); }
   });
   await ok('受入れ実績: CRM の 鍵 → 一覧・非表示は 公開 API から 消える', async () => {
     const crmGot = [];
