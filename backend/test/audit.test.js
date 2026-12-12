@@ -508,6 +508,15 @@ async function call(p, opt) {
     assert.strictEqual((await call('/api/mail/logs/999999', { cookie: S })).status, 404);
     assert.strictEqual((await call('/api/mail/logs/abc', { cookie: S })).status, 404);
   });
+  await ok('翻訳: chưa đăng nhập 401; ngôn ngữ lạ 400; rỗng → rỗng; có mạng → tiếng Việt sang 日本語', async () => {
+    assert.strictEqual((await call('/api/translate', { method: 'POST', body: { text: 'Xin chào', to: 'ja' } })).status, 401);
+    assert.strictEqual((await call('/api/translate', { method: 'POST', cookie: S, body: { text: 'Xin chào', to: 'xx' } })).status, 400);
+    assert.strictEqual((await call('/api/translate', { method: 'POST', cookie: S, body: { text: '  ', to: 'ja' } })).json.text, '');
+    const r = await call('/api/translate', { method: 'POST', cookie: S, body: { text: 'Tôi muốn tìm việc làm.\nXin cảm ơn.', to: 'ja' } });
+    if (r.status === 502) { console.log('    (không có mạng — bỏ qua phần dịch thật)'); return; }
+    assert.strictEqual(r.status, 200, r.text); assert.strictEqual(r.json.src, 'vi');
+    assert.ok(/[぀-ヿ一-鿿]/.test(r.json.text) && r.json.text.includes('\n'), r.json.text);
+  });
   await ok('やり取り theo địa chỉ mail: gộp 受信 (2 lần hỏi, khác hoa/thường) + 送信 kèm nội dung, mới nhất trước; người khác không lẫn', async () => {
     await inq('192.0.2.62', { company: '株式会社やり取り', name: '履歴 太郎', email: 'thread@example.com', tel: '052-000-0000', kind: '料金・資料について', message: '料金も教えてください。', ft: FT });
     const t = (await call('/api/mail/thread?email=' + encodeURIComponent('THREAD@example.com'), { cookie: S })).json.items;

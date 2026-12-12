@@ -309,6 +309,12 @@
   .dcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:12px}
   .dlbl{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:8px;letter-spacing:.4px}
   .dmsg{font-size:15px;line-height:1.9;white-space:pre-wrap;word-break:break-word}
+  .trbar{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;white-space:normal}
+  .trbar .btn{padding:5px 11px;font-size:12px}
+  .trbar .btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .trout{margin-top:10px;padding:12px 14px;background:#f5f6f8;border-radius:10px;font-size:14.5px;line-height:1.85;white-space:pre-wrap;word-break:break-word}
+  .trout:empty{display:none}
+  .trout .trsrc{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px;white-space:normal}
   .dgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
   .dgrid .drow{padding:9px 0;font-size:13.5px}.dgrid .dk{width:90px;font-size:12px}
   .dact{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -431,6 +437,19 @@ if(BASE){ const _f=window.fetch.bind(window); window.fetch=(u,o)=>_f((typeof u==
 const PUB=TK?{name:'特定技能ノート',host:'tokutei.biglight.jp',path:'/articles/'}:{name:'biglight.jp',host:'biglight.jp',path:'/news/'};
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+/* 翻訳: 本文の下に 日本語 / Tiếng Việt / English ボタン。結果は本文の下に表示（保存しない） */
+const TR_TXT=[]; const TR_NAMES={ja:'日本語',vi:'Tiếng Việt',en:'English',id:'Indonesia',my:'မြန်မာ',ne:'नेपाली','zh-CN':'中文','zh-TW':'中文',ko:'한국어',th:'ไทย',tl:'Tagalog'};
+function trBar(text){ if(!String(text||'').trim()) return ''; const i=TR_TXT.push(String(text))-1;
+  return `<div class="trbar">${['ja','vi','en'].map(l=>`<button type="button" class="btn" onclick="event.stopPropagation();trRun(this,${i},'${l}')">${TR_NAMES[l]}</button>`).join('')}<button type="button" class="btn" onclick="event.stopPropagation();trOpen(${i})">Google 翻訳で開く</button></div><div class="trout" id="trout${i}" onclick="event.stopPropagation()"></div>`; }
+async function trRun(btn,i,to){ const out=document.getElementById('trout'+i); const bar=btn.parentNode;
+  if(btn.classList.contains('on')){ btn.classList.remove('on'); out.innerHTML=''; return; }
+  bar.querySelectorAll('.btn').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); out.textContent='翻訳中…';
+  try{ const r=await api('/api/translate',{method:'POST',body:JSON.stringify({text:TR_TXT[i],to})}); const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||'翻訳できませんでした');
+    if(!btn.classList.contains('on')) return;
+    out.innerHTML=(j.src&&j.src!==to?`<span class="trsrc">${esc(TR_NAMES[j.src]||j.src)} → ${esc(TR_NAMES[to])}</span>`:'')+esc(j.text);
+  }catch(e){ if(btn.classList.contains('on')) out.textContent=e.message||'翻訳できませんでした'; } }
+function trOpen(i){ window.open('https://translate.google.com/?sl=auto&tl=ja&op=translate&text='+encodeURIComponent(TR_TXT[i].slice(0,5000)),'_blank','noopener'); }
 // 2026-10-06 (audit #6): chữ của người dùng KHÔNG được chèn vào onclick="f('…')" (thực thể HTML được giải mã TRƯỚC khi JS chạy).
 // Dùng chỉ số mảng hoặc id số thay vào đó. URL chỉ http(s) / đường dẫn tương đối / mailto / tel / #.
 const okHref = u => /^(https?:\/\/|\/(?!\/)|#|mailto:|tel:)/i.test(String(u||'').trim()) ? String(u).trim() : '#';
@@ -709,7 +728,7 @@ async function renderInquiryDetail(id,noPush){
       ${_dchips(r)}
     </div>
     ${r.spam?`<div class="dcard" style="background:#f6f6f6"><div class="dlbl">${SPAM_LABEL[r.spam]||''}と判定（通知メール・自動返信なし）</div><div class="sub">理由: ${esc(r.spam_reason||'—')}</div></div>`:''}
-    <div class="dcard"><div class="dlbl">お問い合わせ内容${r.kind?' ・ 種別: '+esc(r.kind):''}</div><div class="dmsg">${esc(r.message)||'—'}</div></div>
+    <div class="dcard"><div class="dlbl">お問い合わせ内容${r.kind?' ・ 種別: '+esc(r.kind):''}</div><div class="dmsg">${esc(r.message)||'—'}</div>${trBar(r.message)}</div>
     <div class="dcard dact">
       ${C(can('inquiries','edit'),`<select class="st selin" id="dst">${['new','replied','done'].map(s=>`<option value="${s}"${r.status===s?' selected':''}>${ST[s]}</option>`).join('')}</select>`)}
       ${C(canMail(),`<button class="btn" style="${MAIL_BTN_CSS}" onclick="openMailCompose('inquiry',['${r.id}'])">${IC.send} メール送信</button>`)}
@@ -872,7 +891,7 @@ async function renderDownloadDetail(id,noPush){
       ${_dchips(r)}
     </div>
     <div class="dcard"><div class="dlbl">関心内容</div><div class="dmsg">${esc(r.interest)||'—'}</div>
-      ${r.note?`<div class="dlbl" style="margin-top:14px">備考</div><div class="dmsg">${esc(r.note)}</div>`:''}
+      ${r.note?`<div class="dlbl" style="margin-top:14px">備考</div><div class="dmsg">${esc(r.note)}</div>${trBar(r.note)}`:''}
       ${r.sent_note?`<div class="dlbl" style="margin-top:14px">最後に送った資料</div><div class="dmsg">${IC.file} ${esc(r.sent_note)}</div>`:''}</div>
     <div class="dcard dact">
       ${C(canMail(),`<button class="btn" style="${MAIL_BTN_CSS}" onclick="openMailCompose('download',['${r.id}'])">${IC.send} 資料をメール送信</button>`)}
@@ -1541,7 +1560,7 @@ async function loadMailHistory(kind,id){
   const row=g=>{
     if(g.type==='sent') return `<div class="hrow clk" onclick="this.classList.toggle('open')"><div class="hmeta"><span class="hdir">送信</span><span>${fmt(g.created_at)}</span><span>${esc(g.sender)||'-'}</span>${g.batch_id?'<span class="sub">一括</span>':''}${g.template_name?`<span>${esc(g.template_name)}</span>`:''}${g.att?`<span>${IC.file} ${esc(g.att)}</span>`:''}</div><div class="hsubj">${esc(g.subject)}</div>${g.body?`<div class="hsnip">${snip(g.body)}</div><div class="hbody">${esc(g.body)}</div>`:''}</div>`;
     const here=g.type===kind&&String(g.id)===String(id);
-    if(g.type==='inquiry') return `<div class="hrow in clk" onclick="this.classList.toggle('open')"><div class="hmeta"><span class="hdir">受信</span><span>${fmt(g.created_at)}</span><span>問い合わせ #${g.id}${here?'（この件）':''}</span>${g.kind?`<span>${esc(g.kind)}</span>`:''}${here?'':`<a onclick="event.stopPropagation();renderInquiryDetail('${g.id}')" style="cursor:pointer;color:var(--blue)">開く</a>`}</div><div class="hsnip">${snip(g.message)||'—'}</div><div class="hbody">${esc(g.message)||'—'}</div></div>`;
+    if(g.type==='inquiry') return `<div class="hrow in clk" onclick="this.classList.toggle('open')"><div class="hmeta"><span class="hdir">受信</span><span>${fmt(g.created_at)}</span><span>問い合わせ #${g.id}${here?'（この件）':''}</span>${g.kind?`<span>${esc(g.kind)}</span>`:''}${here?'':`<a onclick="event.stopPropagation();renderInquiryDetail('${g.id}')" style="cursor:pointer;color:var(--blue)">開く</a>`}</div><div class="hsnip">${snip(g.message)||'—'}</div><div class="hbody">${esc(g.message)||'—'}${trBar(g.message)}</div></div>`;
     return `<div class="hrow in"><div class="hmeta"><span class="hdir">受信</span><span>${fmt(g.created_at)}</span><span>資料請求 #${g.id}${here?'（この件）':''}</span>${g.interest?`<span>${esc(g.interest)}</span>`:''}${here?'':`<a onclick="renderDownloadDetail('${g.id}')" style="cursor:pointer;color:var(--blue)">開く</a>`}</div></div>`;
   };
   const sent=items.filter(g=>g.type==='sent').length;
