@@ -1132,6 +1132,41 @@ app.get('/api/mail/logs', requireAuth, async (req, res) => {
     : await pool.query(`SELECT ${MLOG_COLS} FROM mail_logs ORDER BY created_at DESC LIMIT 1000`);
   res.json({ items: r.rows });
 });
+/* 翻訳: 問い合わせ本文を Google 翻訳（gtx）で 日本語 / ベトナム語 などに。サーバー経由（CSP の connect-src を広げない）。
+   本文は保存しない。同じ文はメモリに 1 時間だけ持つ。 */
+const TR_LANGS = new Set(['ja', 'vi', 'en', 'id', 'my', 'ne', 'zh-CN', 'ko', 'th', 'tl']);
+const TR_CACHE = new Map();
+async function googleTranslate(text, to) {
+  const key = to + '\u0000' + text;
+  const hit = TR_CACHE.get(key);
+  if (hit && Date.now() - hit.at < 3600e3) return hit.v;
+  const parts = []; let src = '';
+  // gtx は 1 回 ~5000 字まで → 段落ごとにまとめて 4500 字以内で送る
+  const chunks = []; let buf = '';
+  for (const line of text.split('\n')) { if (buf && (buf.length + line.length + 1) > 4500) { chunks.push(buf); buf = ''; } buf += (buf ? '\n' : '') + line; }
+  if (buf) chunks.push(buf);
+  for (const c of chunks) {
+    const u = 'https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=auto&tl=' + encodeURIComponent(to) + '&q=' + encodeURIComponent(c);
+    const r = await fetch(u, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!r.ok) throw new Error('translate http ' + r.status);
+    const j = await r.json();
+    parts.push((j[0] || []).map(s => s && s[0] || '').join(''));
+    if (!src && j[2]) src = j[2];
+  }
+  const v = { text: parts.join('\n'), src };
+  if (TR_CACHE.size > 500) TR_CACHE.clear();
+  TR_CACHE.set(key, { at: Date.now(), v });
+  return v;
+}
+app.post('/api/translate', requireAuth, async (req, res) => {
+  const text = String((req.body && req.body.text) || '').slice(0, 20000);
+  const to = String((req.body && req.body.to) || 'ja');
+  if (!text.trim()) return res.json({ text: '', src: '' });
+  if (!TR_LANGS.has(to)) return res.status(400).json({ error: '対応していない言語です' });
+  try { res.json(await googleTranslate(text, to)); }
+  catch (e) { console.error('[translate]', e.message); res.status(502).json({ error: '翻訳できませんでした。「Google 翻訳で開く」をお試しください' }); }
+});
+
 /* 相手（メールアドレス）ごとの やり取り: 受け取った 問い合わせ・資料請求 ＋ こちらから 送った メール（本文つき）、新しい順 */
 app.get('/api/mail/thread', requireAuth, async (req, res) => {
   const email = String(req.query.email || '').trim().toLowerCase();
