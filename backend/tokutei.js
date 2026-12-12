@@ -1,12 +1,13 @@
 // 特定技能ノート（tokutei.biglight.jp）— 2026-12-12
+//  ・記事: admin.biglight.jp の 記事で 掲載先（posts.site）が 'tokutei' の もの。
 //  ・受入れ実績: CRM の /public/tokutei-feed（入社日・国籍・分野・都道府県・人数だけ）を 10 分 覚える。
-//    管理画面（/admin の「受入れ実績」）で 1 行ずつ 表示／非表示。非表示の id は app_meta 'tokutei_feed_hidden'。
+//    管理画面（admin.biglight.jp の「受入れ実績」）で 1 行ずつ 表示／非表示。非表示の id は app_meta 'tokutei_feed_hidden'。
 //  ・公開 API（鍵なし・ビルド用。tokutei/build.cjs が deploy-tokutei.yml の中で 読む）:
 //      GET /api/public/tokutei/posts  … site='tokutei' の 公開記事
 //      GET /api/public/tokutei/feed   … 非表示を 除いた 受入れ実績
 //    どちらも 公開サイトに そのまま 出る 内容だけ を 返す（下書き・非表示は 返さない）。
 module.exports = function mountTokutei(app, d) {
-  const { pool, requireAuth, requirePerm, audit, siteOf, cleanHtml } = d;
+  const { pool, requireAuth, requirePerm, audit, publicBody } = d;
   const CRM = String(process.env.CRM_LIBRARY_URL || 'https://api-crm.biglight.jp').replace(/\/+$/, '');
   let FEED = { at: 0, items: null, error: '' };
   async function crmFeed(force) {
@@ -46,17 +47,17 @@ module.exports = function mountTokutei(app, d) {
 
   // ---- 公開（ビルド用）----
   app.get('/api/public/tokutei/feed', async (req, res) => {
-    if (siteOf(req) !== 'corp') return res.status(404).end();
     const f = await crmFeed(false);
     const hid = await hiddenSet();
     res.set('Cache-Control', 'no-store');
     res.json({ items: (f.items || []).map(clean).filter(x => x.id && x.date && !hid.has(x.id)).slice(0, 60), ok: !f.error });
   });
-  const PUB_COLS = 'slug,title,category,excerpt,body,cover_image,cover_alt,meta_description,seo_title,published_at,updated_at,author,tags,faq,og_image,robots_index';
+  const PUB_COLS = 'slug,title,category,excerpt,body,cover_image,cover_alt,meta_description,seo_title,published_at,updated_at,author,tags,faq,og_image,robots_index,lazy_load';
+  const arr = (v) => { try { const j = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(j) ? j : []; } catch (e) { return []; } };
   app.get('/api/public/tokutei/posts', async (req, res) => {
-    if (siteOf(req) !== 'corp') return res.status(404).end();
     const r = await pool.query(`SELECT ${PUB_COLS} FROM posts WHERE site='tokutei' AND status='published' AND (published_at IS NULL OR published_at <= now()) ORDER BY published_at DESC NULLS LAST, created_at DESC LIMIT 500`);
     res.set('Cache-Control', 'no-store');
-    res.json({ items: r.rows.map(p => Object.assign({}, p, { body: cleanHtml(p.body || '') })) });
+    // body = đúng thân bài trang công khai hiện (có id tiêu đề + mục lục); faq luôn là mảng
+    res.json({ items: r.rows.map(p => { const o = Object.assign({}, p, { body: publicBody(p), faq: arr(p.faq) }); delete o.lazy_load; return o; }) });
   });
 };

@@ -53,6 +53,17 @@ function buildToc(html) {
   const toc = `<nav class="ntoc" aria-label="目次"><div class="ntoc-h">目次</div><ol>${items.map(it => `<li class="lv${it.lv}"><a href="#${it.id}">${esc(it.text)}</a></li>`).join('')}</ol></nav>`;
   return { html: withIds, toc };
 }
+/* Thân bài như trang công khai hiện: đã lọc, bảng Markdown → <table>, tiêu đề có id, [[目次]] → mục lục, ảnh tải chậm.
+   Dùng cho biglight.jp/news/ và cho API công khai của 特定技能ノート (để bài chuyển sang không đổi nội dung). */
+function publicBody(p) {
+  let body = cleanHtml(fixMdTables(p.body)) || '';
+  const built = buildToc(body); body = built.html;
+  if (built.toc && /\[\[TOC\]\]|\[\[目次\]\]|<div class="ntoc-here"><\/div>/.test(body)) {
+    body = body.replace(/\[\[TOC\]\]|\[\[目次\]\]|<div class="ntoc-here"><\/div>/g, built.toc);
+  }
+  if (p.lazy_load !== false) body = lazyImgs(body);
+  return body;
+}
 function lazyImgs(html) { return String(html || '').replace(/<img (?![^>]*\bloading=)/gi, '<img loading="lazy" '); }
 
 function head(opts) {
@@ -245,12 +256,7 @@ function articleHTML(p, map) {
   const robots = `${p.robots_index === false ? 'noindex' : 'index'}, ${p.robots_follow === false ? 'nofollow' : 'follow'}`;
   // 本文: 見出しID付与 + 目次 + 遅延読み込み
   // 2026-10-06: lọc lại khi sinh trang — bài cũ trong DB chưa qua bộ lọc cũng an toàn trên biglight.jp.
-  let body = cleanHtml(fixMdTables(p.body)) || '';
-  const built = buildToc(body); body = built.html;
-  if (built.toc && /\[\[TOC\]\]|\[\[目次\]\]|<div class="ntoc-here"><\/div>/.test(body)) {
-    body = body.replace(/\[\[TOC\]\]|\[\[目次\]\]|<div class="ntoc-here"><\/div>/g, built.toc);
-  }
-  if (p.lazy_load !== false) body = lazyImgs(body);
+  const body = publicBody(p);
   // JSON-LD (種類ごとに出力)
   const ld = [];
   if (types.article) ld.push({
@@ -421,4 +427,4 @@ function removeSlug(slug) {
   try { fs.rmSync(path.join(SITE, 'news', slug), { recursive: true, force: true }); } catch (e) {}
 }
 
-module.exports = { regenerate, removeSlug, updateRootSitemap };
+module.exports = { regenerate, removeSlug, updateRootSitemap, publicBody };
