@@ -5,7 +5,8 @@ name: Deploy admin.biglight.jp
 #   docker compose -f docker-compose.yml up -d --build admin
 # 2026-12-07: bỏ cách cũ (scp + rsync --delete vào thư mục là git clone → làm lệch git, lần git pull sau sẽ kẹt).
 # Secret: VPS_HOST · VPS_USER · VPS_SSH_KEY · VPS_PORT (có từ 2026-09-23).
-# Không đụng .env. Không đụng database (schema.sql chỉ CREATE/ALTER ... IF NOT EXISTS, tự chạy khi container khởi động).
+# Không đụng .env — trừ 1 dòng TOKUTEI_DISPATCH_TOKEN khi secret cùng tên có giá trị (2026-12-24, nút 公開サイト再生成 của 特定技能ノート).
+# Không đụng database (schema.sql chỉ CREATE/ALTER ... IF NOT EXISTS, tự chạy khi container khởi động).
 on:
   workflow_dispatch: {}
 
@@ -17,12 +18,16 @@ jobs:
     steps:
       - name: git pull + dựng lại container
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          # fine-grained PAT: chỉ repo biglight-corporate-web, quyền Actions: Read and write. Trống → không đổi .env.
+          TK_TOKEN: ${{ secrets.TOKUTEI_DISPATCH_TOKEN }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
           command_timeout: 15m
+          envs: TK_TOKEN
           script: |
             set -e
             APP=/root/biglight-admin
@@ -31,6 +36,11 @@ jobs:
             test -d .git || { echo "✗ $APP không phải git clone — dừng, không làm gì."; exit 1; }
             if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
               echo "✗ Có file đã sửa tay trên VPS — dừng, không làm gì:"; git status --short --untracked-files=no; exit 1
+            fi
+            if [ -n "$TK_TOKEN" ]; then
+              grep -v '^TOKUTEI_DISPATCH_TOKEN=' .env > .env.tmp || true
+              printf 'TOKUTEI_DISPATCH_TOKEN=%s\n' "$TK_TOKEN" >> .env.tmp && cat .env.tmp > .env && rm -f .env.tmp
+              echo "TOKUTEI_DISPATCH_TOKEN: đã ghi vào .env"
             fi
             PREV=$(git rev-parse HEAD)
             git pull --ff-only origin main

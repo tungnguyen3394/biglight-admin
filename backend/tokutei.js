@@ -43,6 +43,7 @@ module.exports = function mountTokutei(app, d) {
     await pool.query("INSERT INTO app_meta(key,val) VALUES('tokutei_feed_hidden',$1) ON CONFLICT(key) DO UPDATE SET val=$1", [JSON.stringify([...hid].slice(-2000))]);
     audit(req, 'update', 'tokutei_feed', id, hide ? '受入れ実績を非表示' : '受入れ実績を表示');
     res.json({ ok: true, hidden: hide });
+    require('./tokuteiRebuild').schedule('受入れ実績 表示切替', 60000);
   });
 
   // ---- 公開（ビルド用）----
