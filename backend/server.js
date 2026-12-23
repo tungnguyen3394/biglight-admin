@@ -9,6 +9,7 @@ const fs = require('fs');
 const multer = require('multer');
 const crypto = require('crypto');
 const news = require('./news');
+const tkRebuild = require('./tokuteiRebuild');
 const { normalizePostLinks, findBrokenPostLinks } = require('./postLinks');
 const mountMcp = require('./mcp');
 const { cleanHtml, safeUrl, safeUrlList } = require('./sanitize');
@@ -57,6 +58,17 @@ function normTags(t) {
   return out.length ? out.join(', ') : null;
 }
 // ----- posts: danh sách cột + builder giá trị (SEO標準エディタ) -----
+// 2026-12-24: 管理画面の 公開日時（datetime-local）は「2026-10-13T09:00」のように 時差なしで 届く。
+//   サーバー（UTC）が そのまま new Date() すると UTC 扱い → 保存の たびに +9 時間 ずれた（記事 id 24: 10/13 → 10/14）。
+//   時差の ない 文字列は 日本時間（+09:00）として 読む。Z・±hh:mm 付き（API・MCP）は そのまま。
+function jstDate(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) return v;
+  const t = String(v).trim();
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/.exec(t);
+  if (m) return new Date(m[1] + 'T' + (m[2] || '00:00') + (m[2] && m[2].length > 5 ? '' : ':00') + '+09:00');
+  return new Date(t);
+}
 const PCOLS = ['slug', 'title', 'category', 'subcategory', 'excerpt', 'body', 'cover_image', 'cover_alt', 'cover_caption', 'cover_title', 'lazy_load', 'meta_description', 'seo_title', 'focus_keyword', 'sub_keyword', 'related_keywords', 'canonical_url', 'robots_index', 'robots_follow', 'og_title', 'og_description', 'og_image', 'status', 'published_at', 'author', 'tags', 'faq', 'cta_blocks', 'jsonld_types', 'related_articles', 'related_category', 'download_pdf', 'consult_block', 'pinned', 'featured'];
 function postVals(b, old, slug, status, pub) {
   const t = k => (b[k] != null ? b[k] : (old ? old[k] : null));
@@ -1269,7 +1281,7 @@ app.post('/api/posts', requireAuth, requirePerm('posts', 'create'), async (req, 
     const status = b.status === 'published' ? 'published' : (b.status === 'scheduled' ? 'scheduled' : 'draft');
     const broken = await findBrokenPostLinks(pool, b, { selfSlug: slug, selfPublished: status === 'published' });
     if (broken.length) return res.status(400).json({ error: '内部リンクに無効なリンクがあります（admin.biglight.jp・localhost・存在しない記事など）', links: broken.slice(0, 3) });
-    const pub = (status === 'published' || status === 'scheduled') ? (b.published_at ? new Date(b.published_at) : new Date()) : (b.published_at ? new Date(b.published_at) : null);
+    const pub = (status === 'published' || status === 'scheduled') ? (b.published_at ? jstDate(b.published_at) : new Date()) : (b.published_at ? jstDate(b.published_at) : null);
     const ps = await postSite(b, null);
     if (ps.error) return res.status(400).json({ error: ps.error });
     b.category = ps.category;
@@ -1279,6 +1291,7 @@ app.post('/api/posts', requireAuth, requirePerm('posts', 'create'), async (req, 
     audit(req, 'create', 'post', r.rows[0].id, '記事を作成: ' + r.rows[0].title, { slug: r.rows[0].slug, status: r.rows[0].status, site: ps.site });
     res.json({ item: r.rows[0] });
     if (ps.site === 'corp') news.regenerate(pool).catch(() => {});
+    if (ps.site === 'tokutei' && r.rows[0].status === 'published') tkRebuild.schedule('記事作成 id ' + r.rows[0].id);
   } catch (e) { serverErr(res, e, 'POST /api/posts'); }
 });
 app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
@@ -1302,8 +1315,8 @@ app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req,
     const broken = await findBrokenPostLinks(pool, b, { selfSlug: slug, selfPublished: status === 'published' });
     if (broken.length) return res.status(400).json({ error: '内部リンクに無効なリンクがあります（admin.biglight.jp・localhost・存在しない記事など）', links: broken.slice(0, 3) });
     let pub = old.published_at;
-    if ((status === 'published' || status === 'scheduled') && !old.published_at) pub = b.published_at ? new Date(b.published_at) : new Date();
-    if ((status === 'published' || status === 'scheduled') && b.published_at) pub = new Date(b.published_at);
+    if ((status === 'published' || status === 'scheduled') && !old.published_at) pub = b.published_at ? jstDate(b.published_at) : new Date();
+    if ((status === 'published' || status === 'scheduled') && b.published_at) pub = jstDate(b.published_at);
     if (status === 'draft') pub = null;
     const vals = postVals(b, old, slug, status, pub);
     const r = await pool.query(
@@ -1318,6 +1331,7 @@ app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req,
       if (ps.site === 'corp' && r.rows[0].status !== 'published') news.removeSlug(slug);
       news.regenerate(pool).catch(() => {});
     }
+    if ((old.site === 'tokutei' && old.status === 'published') || (ps.site === 'tokutei' && r.rows[0].status === 'published')) tkRebuild.schedule('記事編集 id ' + old.id);
   } catch (e) { serverErr(res, e, 'PUT /api/posts'); }
 });
 app.delete('/api/posts/:id', requireAuth, requirePerm('posts', 'del'), async (req, res) => {
@@ -1327,6 +1341,20 @@ app.delete('/api/posts/:id', requireAuth, requirePerm('posts', 'del'), async (re
   if (c.rows[0]) audit(req, 'delete', 'post', req.params.id, '記事を削除: ' + c.rows[0].title, c.rows[0]);
   res.json({ ok: true });
   if (c.rows[0].site === 'corp') { news.removeSlug(c.rows[0].slug); news.regenerate(pool).catch(() => {}); }
+  if (c.rows[0].site === 'tokutei' && c.rows[0].status === 'published') tkRebuild.schedule('記事削除 id ' + req.params.id);
+});
+// 2026-12-24: 特定技能ノート を いま 再生成（GitHub Actions deploy-tokutei.yml を 起動。2〜3 分で 反映）
+app.get('/api/tokutei/rebuild', requireAuth, requirePerm('posts', 'edit'), async (_req, res) => {
+  try { res.json({ configured: tkRebuild.configured(), last: tkRebuild.last(), run: await tkRebuild.latestRun().catch(() => null) }); }
+  catch (e) { serverErr(res, e); }
+});
+app.post('/api/tokutei/rebuild', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
+  try {
+    if (!tkRebuild.configured()) return res.status(503).json({ error: '再生成の 鍵（TOKUTEI_DISPATCH_TOKEN）が サーバーに 未設定です。約10分ごとの 自動更新を お待ちください。' });
+    const d = await tkRebuild.dispatch('手動: ' + ((req.session.user && req.session.user.email) || 'api'));
+    audit(req, 'regenerate', 'post', null, '特定技能ノート を 再生成（GitHub Actions 起動）');
+    res.json({ ok: true, at: d.at });
+  } catch (e) { if (/^github_/.test(e.code || '')) return res.status(502).json({ error: '再生成の 起動に 失敗: ' + e.message }); serverErr(res, e); }
 });
 app.post('/api/news/regenerate', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
   try { const n = await news.regenerate(pool); audit(req, 'regenerate', 'post', null, '公開サイトを再生成（' + n + '記事）'); res.json({ ok: true, count: n }); }
@@ -1494,7 +1522,7 @@ const PORT = process.env.PORT || 3000;
 async function publishDue() {
   try {
     const r = await pool.query("UPDATE posts SET status='published' WHERE status='scheduled' AND published_at<=now() RETURNING id");
-    if (r.rowCount) { console.log('auto-published ' + r.rowCount + ' scheduled post(s)'); news.regenerate(pool).catch(() => {}); }
+    if (r.rowCount) { console.log('auto-published ' + r.rowCount + ' scheduled post(s)'); news.regenerate(pool).catch(() => {}); tkRebuild.schedule('予約投稿の 自動公開', 5000); }
   } catch (e) { console.error('publishDue:', e.message); }
 }
 init()

@@ -587,6 +587,20 @@ async function call(p, opt) {
     await call('/api/posts/' + TKID, { method: 'PUT', cookie: A, body: { status: 'draft' } });
     assert.ok(!(await call('/api/public/tokutei/posts')).json.items.some(x => x.slug === TKSLUG));
   });
+  await ok('公開日時: 時差なし（管理画面）は 日本時間・保存を 繰り返しても ずれない・+09:00/Z は そのまま', async () => {
+    const c = await call('/api/posts', { method: 'POST', cookie: A, body: { site: 'tokutei', title: 'JST テスト', slug: 'tk-jst', status: 'published', body: '<p>x</p>', category: 'seido', published_at: '2026-10-13T09:00' } });
+    assert.strictEqual(c.status, 200, c.text); const id = c.json.item.id;
+    assert.strictEqual(new Date(c.json.item.published_at).toISOString(), '2026-10-13T00:00:00.000Z');
+    for (let i = 0; i < 2; i++) { // 画面と 同じ: 表示（JST）→ +09:00 を 付けて 送り直す
+      const u = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { title: 'JST テスト ' + i, published_at: '2026-10-13T09:00:00+09:00' } });
+      assert.strictEqual(new Date(u.json.item.published_at).toISOString(), '2026-10-13T00:00:00.000Z');
+    }
+    const z = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { published_at: '2026-10-14T03:00:00.000Z' } });
+    assert.strictEqual(new Date(z.json.item.published_at).toISOString(), '2026-10-14T03:00:00.000Z');
+    const rb = await call('/api/tokutei/rebuild', { method: 'POST', cookie: A });
+    assert.strictEqual(rb.status, 503); // 鍵 未設定 → 503（GitHub は 呼ばない）
+    await call('/api/posts/' + id, { method: 'DELETE', cookie: A });
+  });
   await ok('HR Magazine の 記事は 起動時に 1 回だけ 特定技能ノート へ 移る（slug・日付は そのまま）', async () => {
     const pg = new Pool({ connectionString: DB });
     try {

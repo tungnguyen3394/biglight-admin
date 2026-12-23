@@ -497,7 +497,9 @@ async function loadCats(){ try{ CATEGORIES=(await(await api('/api/categories?sit
   if(!CATEGORIES.length) CATEGORIES=TK?[{slug:'tokutei',name:'特定技能'}]:[{slug:'news',name:'お知らせ'}]; }
 function catName(slug){ const c=CATEGORIES.find(x=>x.slug===slug); return c?c.name:(CAT[slug]||slug); }
 function readMin(body){ const n=String(body||'').replace(/<[^>]*>/g,'').replace(/\s+/g,'').length; return Math.max(1,Math.round(n/500)); }
-function toLocalInput(d){ if(!d) d=new Date(); const t=new Date(d); const p=n=>String(n).padStart(2,'0'); return `${t.getFullYear()}-${p(t.getMonth()+1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`; }
+// 2026-12-24: 公開日時は いつも 日本時間で 表示・保存（端末の 時差に 関係なく）。送るときは +09:00 を 付ける
+function toLocalInput(d){ if(!d) d=new Date(); const t=new Date(new Date(d).getTime()+9*3600e3); return t.toISOString().slice(0,16); }
+function jstOut(v){ return v ? v+':00+09:00' : null; }
 function seoScore(d){
   const t=(d.title||''), m=(d.meta||''), kw=(d.kw||'').trim().toLowerCase(), body=(d.body||'').toLowerCase(), slug=(d.slug||'').toLowerCase();
   const c=[
@@ -908,7 +910,7 @@ async function renderPosts(){
     <div class="toolbar">
       ${C(can('posts','create'),`<button class="btn navy" id="new">${IC.plus} 新規作成</button>`)}
       ${C(can('posts','edit')&&!TK,`<button class="btn" id="catbtn">${IC.tag} カテゴリ管理</button>`)}
-      ${C(can('posts','edit')&&!TK,`<button class="btn" id="regen">${IC.refresh} 公開サイト再生成</button>`)}
+      ${C(can('posts','edit'),`<button class="btn" id="regen">${IC.refresh} 公開サイト再生成</button>`)}
       <span id="selcnt" style="margin-left:auto;font-size:12.5px;color:var(--muted);align-self:center"></span>
       ${C(can('posts','del'),`<button class="btn" id="delsel">${IC.trash} 選択削除</button>`)}
       <button class="btn gold" id="csv">CSV出力</button>
@@ -917,7 +919,7 @@ async function renderPosts(){
   const _nb=$('#new'); if(_nb) _nb.onclick=()=>renderEditor(null); $('#reload').onclick=renderPosts;
   document.querySelectorAll('#psiteTabs button').forEach(b=>b.onclick=()=>{ if(b.dataset.psite===PSITE) return; setPSite(b.dataset.psite); renderPosts(); });
   const _cb=$('#catbtn'); if(_cb) _cb.onclick=()=>{ const e=$('#catmgr'); if(e.innerHTML.trim()) e.innerHTML=''; else renderCatMgr(); };
-  const _rg=$('#regen'); if(_rg) _rg.onclick=async()=>{ const b=$('#regen'); b.innerHTML='生成中…'; const r=await api('/api/news/regenerate',{method:'POST'}); const d=await r.json(); b.innerHTML=IC.refresh+' 公開サイト再生成'; alert(r.ok?('公開サイトを再生成しました（'+d.count+'記事）'):'失敗: '+(d.error||'')); };
+  const _rg=$('#regen'); if(_rg) _rg.onclick=async()=>{ const b=$('#regen'); b.innerHTML='生成中…'; const r=await api(TK?'/api/tokutei/rebuild':'/api/news/regenerate',{method:'POST'}); const d=await r.json().catch(()=>({})); b.innerHTML=IC.refresh+' 公開サイト再生成'; alert(r.ok?(TK?'特定技能ノート の 再生成を 開始しました。2〜3 分で サイトに 反映されます。':'公開サイトを再生成しました（'+d.count+'記事）'):'失敗: '+(d.error||'')); };
   $('#body').innerHTML='<div class="empty">読み込み中…</div>';
   let items=[]; try{ const all=(await(await api('/api/posts')).json()).items||[]; Object.keys(SITES).forEach(k=>{ const e=$('#pcnt_'+k); if(e) e.textContent=' '+all.filter(p=>siteOfPost(p)===k).length; }); items=all.filter(p=>siteOfPost(p)===PSITE); }catch(e){}
   if(!items.length){ $('#body').innerHTML='<div class="tablewrap"><div class="empty">まだ記事がありません。「+ 新規作成」で追加できます。</div></div>'; return; }
@@ -1177,7 +1179,7 @@ async function renderEditor(id,noPush){
   function collect(status){
     if($('#f_tag').value.trim()){ addTo(TAGS,$('#f_tag').value,renderChips); $('#f_tag').value=''; }
     return { site:PSITE, title:$('#f_title').value.trim(), slug:$('#f_slug').value.trim(), category:$('#f_cat').value, subcategory:$('#f_subcat').value.trim(),
-      author:$('#f_author').value, published_at:$('#f_pub').value||null, updated_at:$('#f_upd').value||null, tags:TAGS,
+      author:$('#f_author').value, published_at:jstOut($('#f_pub').value), updated_at:jstOut($('#f_upd').value), tags:TAGS,
       seo_title:$('#f_seotitle').value.trim(), meta_description:$('#f_meta').value.trim(), focus_keyword:$('#f_kw').value.trim(), sub_keyword:$('#f_subkw').value.trim(), related_keywords:RELKW.join(', '),
       canonical_url:$('#f_canon').value.trim(), robots_index:robotsIdx, robots_follow:robotsFol,
       cover_image:$('#f_cover').value.trim(), cover_alt:$('#f_coveralt').value.trim(), cover_caption:$('#f_covercap').value.trim(), cover_title:$('#f_covertitle').value.trim(), lazy_load:$('#f_lazy').checked,
