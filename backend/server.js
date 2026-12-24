@@ -382,6 +382,15 @@ async function judgeForm(b, ip) {
   return { turnstileFail: ts.ok ? null : ts.reason, bot: spam.checkFormToken(FORM_SECRET, b.ft) };
 }
 
+// 2026-12-24: 流入元（どの 記事・サイトから 来たか）。パスと ホスト名だけを 受け取り、形が 違えば 捨てる
+function cleanSrc(v) {
+  const o = v && typeof v === 'object' ? v : {};
+  const pg = x => { const t = String(x || '').trim().toLowerCase().replace(/^https?:\/\//, '').split(/[?#]/)[0].slice(0, 160); return /^([a-z0-9-]+\.)*biglight\.jp\/[a-z0-9\-_\/.%]*$/.test(t) ? t : null; };
+  const host = x => { const t = String(x || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[\/?#]/)[0].slice(0, 80); return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) && !/(^|\.)biglight\.jp$/.test(t) ? t : null; };
+  const utm = x => { const t = String(x || '').trim().toLowerCase().slice(0, 40); return /^[a-z0-9_.\-]+$/.test(t) ? t : null; };
+  return { page: pg(o.page), from: pg(o.from), ref: host(o.ref), utm: utm(o.utm) };
+}
+const srcLabel = s => [s.from && '読んでいたページ：https://' + s.from, s.ref && '流入元サイト：' + s.ref, s.utm && 'utm_source：' + s.utm, s.page && 'フォーム：https://' + s.page].filter(Boolean).join('\n');
 app.post('/api/inquiry', async (req, res) => {
   setCors(res);
   try {
@@ -408,9 +417,10 @@ app.post('/api/inquiry', async (req, res) => {
     let flag = null, reason = null;
     if (j.bot) { flag = 'bot'; reason = j.bot; }
     else { const s = spam.classifySales({ kind, company, message }); if (s) { flag = 'sales'; reason = s; } }
+    const src = cleanSrc(b.src);
     await pool.query(
-      'INSERT INTO inquiries(company,name,email,tel,message,ip,user_agent,kind,spam,spam_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-      [company, name, email, tel, message, ip, String(req.headers['user-agent'] || '').slice(0, 300), kind, flag, reason]
+      'INSERT INTO inquiries(company,name,email,tel,message,ip,user_agent,kind,spam,spam_reason,src_page,src_from,src_ref,src_utm) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+      [company, name, email, tel, message, ip, String(req.headers['user-agent'] || '').slice(0, 300), kind, flag, reason, src.page, src.from, src.ref, src.utm]
     );
     res.json({ ok: true });
     // 営業・迷惑: không gửi thông báo, không tự động trả lời (vẫn xem được ở tab 「営業・迷惑」).
@@ -422,7 +432,7 @@ app.post('/api/inquiry', async (req, res) => {
     const fromNote = /特定技能ノート/.test(kind || '');
     if (!auto && recent < 3) relayMail({ to: [email], subject: ms.inquirySubject, text: inquiryThanks(ms, { company, name, email, tel, kind, message }) }).catch(e => console.error('inquiry thanks:', e.message));
     const tag = kind && kind.startsWith('資料請求') ? '資料請求' : /無料相談|採用について$/.test(kind || '') && !/求職者/.test(kind || '') ? '採用のご相談' : 'お問い合わせ';
-    const body = `${kind ? '種別：' + kind + '\n' : ''}会社名：${company || '-'}\nお名前：${name}\nメール：${email}\n電話：${tel}\n\n${message}\n\n管理画面：https://admin.biglight.jp${tag === '資料請求' ? '/downloads' : '/inquiries'}`;
+    const body = `${kind ? '種別：' + kind + '\n' : ''}会社名：${company || '-'}\nお名前：${name}\nメール：${email}\n電話：${tel}\n\n${message}\n\n${srcLabel(src) ? '――流入元――\n' + srcLabel(src) + '\n\n' : ''}管理画面：https://admin.biglight.jp${tag === '資料請求' ? '/downloads' : '/inquiries'}`;
     const to = ms.notifyTo.concat(fromNote ? TOKUTEI_NOTIFY.filter(a => !ms.notifyTo.some(b => b.toLowerCase() === a.toLowerCase())) : []);
     const subj = `【${tag}${fromNote ? '・特定技能ノート' : ''}】${company || ''} ${name}`;
     if (to.length) relayMail({ to, replyTo: email, subject: subj, text: body }).catch(e => console.error('inquiry notify:', e.message));
@@ -870,7 +880,9 @@ app.get('/api/stats', requireAuth, async (_q, res) => {
     const dr = await pool.query("SELECT COUNT(*)::int n FROM posts WHERE status='draft'");
     const e2 = await pool.query("SELECT COUNT(*)::int n FROM downloads WHERE spam IS NULL");
     const top = await pool.query("SELECT id,slug,title,views,status,site FROM posts ORDER BY views DESC, created_at DESC LIMIT 10");
-    res.json({ inquiriesNew: a.rows[0].n, inquiriesTotal: b.rows[0].n, postsPublished: c.rows[0].n, postsTotal: d.rows[0].n, postsDraft: dr.rows[0].n, downloadsTotal: e2.rows[0].n, inquiriesSpam30d: sp.rows[0].n, topPosts: top.rows });
+    // 2026-12-24: 30 日の 問い合わせ（営業・迷惑を 除く）が どこから 来たか
+    const ls = await pool.query("SELECT COALESCE(src_from,'') AS \"from\", COALESCE(src_ref,'') AS ref, COALESCE(src_utm,'') AS utm, COUNT(*)::int n FROM inquiries WHERE spam IS NULL AND created_at > now() - interval '30 days' GROUP BY 1,2,3 ORDER BY n DESC LIMIT 30");
+    res.json({ inquiriesNew: a.rows[0].n, inquiriesTotal: b.rows[0].n, postsPublished: c.rows[0].n, postsTotal: d.rows[0].n, postsDraft: dr.rows[0].n, downloadsTotal: e2.rows[0].n, inquiriesSpam30d: sp.rows[0].n, topPosts: top.rows, leadSources30d: ls.rows });
   } catch (e) { serverErr(res, e); }
 });
 

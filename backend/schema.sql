@@ -253,3 +253,9 @@ ALTER TABLE downloads ADD COLUMN IF NOT EXISTS spam_reason TEXT;
 --   corp = biglight.jp/news/（今までの 記事・既定）, tokutei = tokutei.biglight.jp/articles/（biglight.jp には 出さない）
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS site TEXT NOT NULL DEFAULT 'corp';
 CREATE INDEX IF NOT EXISTS idx_posts_site ON posts(site, status, published_at DESC);
+
+-- 2026-12-24: 問い合わせが どの ページ・記事・外部サイトから 来たか（個人情報なし: パスと ホスト名だけ）
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS src_page TEXT;   -- フォームの あった ページ（例 biglight.jp/contact/）
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS src_from TEXT;   -- 直前に 読んでいた ページ・記事（例 tokutei.biglight.jp/articles/xxx/）
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS src_ref  TEXT;   -- 外から 来たときの サイト（例 google.com・chatgpt.com）
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS src_utm  TEXT;   -- utm_source（SNS 投稿など）

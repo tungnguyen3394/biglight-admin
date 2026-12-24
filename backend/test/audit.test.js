@@ -601,6 +601,21 @@ async function call(p, opt) {
     assert.strictEqual(rb.status, 503); // 鍵 未設定 → 503（GitHub は 呼ばない）
     await call('/api/posts/' + id, { method: 'DELETE', cookie: A });
   });
+  await ok('流入元: パスと ホスト名だけ 保存・形が 違う値は 捨てる・概況に 30 日の 集計', async () => {
+    const r = await inq('192.0.2.77', { email: 'src1@example.com', message: '特定技能の受入れを検討しています', ft: FT,
+      src: { page: 'https://biglight.jp/contact/?x=1', from: 'tokutei.biglight.jp/articles/abc-def/', ref: 'https://www.google.com/search?q=secret', utm: 'facebook' } });
+    assert.strictEqual(r.status, 200, r.text);
+    const row = await lastInq('src1@example.com');
+    assert.strictEqual(row.src_page, 'biglight.jp/contact/'); assert.strictEqual(row.src_from, 'tokutei.biglight.jp/articles/abc-def/');
+    assert.strictEqual(row.src_ref, 'google.com'); assert.strictEqual(row.src_utm, 'facebook');
+    const r2 = await inq('192.0.2.78', { email: 'src2@example.com', message: '特定技能の受入れを検討しています', ft: FT,
+      src: { page: 'evil.example/contact/', from: 'biglight.jp/<script>', ref: 'tokutei.biglight.jp', utm: 'a b' } });
+    assert.strictEqual(r2.status, 200, r2.text);
+    const row2 = await lastInq('src2@example.com');
+    assert.deepStrictEqual([row2.src_page, row2.src_from, row2.src_ref, row2.src_utm], [null, null, null, null]);
+    const st = (await call('/api/stats', { cookie: A })).json;
+    assert.ok(st.leadSources30d.some(x => x.from === 'tokutei.biglight.jp/articles/abc-def/' && x.ref === 'google.com'));
+  });
   await ok('HR Magazine の 記事は 起動時に 1 回だけ 特定技能ノート へ 移る（slug・日付は そのまま）', async () => {
     const pg = new Pool({ connectionString: DB });
     try {

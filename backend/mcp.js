@@ -86,7 +86,7 @@ module.exports = function mountMcp(app, deps) {
     return { p, tpl, subject: fillVars(subject, p, sender).trim(), body: text, files, links, attachIds: files.map(m => m.id), att: mats.map(m => m.name).join(', ') };
   }
 
-  const shapeInq = r => ({ id: r.id, kind: 'inquiry', recipient_key: 'inquiry:' + r.id, company: r.company, name: r.name, email: r.email, tel: r.tel, message: r.message, status: r.status, kind: r.kind || null, spam: r.spam || null, created_at: r.created_at, last_mail_at: r.last_mail_at || null, mail_count: r.mail_count || 0 });
+  const shapeInq = r => ({ id: r.id, kind: 'inquiry', recipient_key: 'inquiry:' + r.id, company: r.company, name: r.name, email: r.email, tel: r.tel, message: r.message, status: r.status, kind: r.kind || null, spam: r.spam || null, source: (r.src_from || r.src_ref || r.src_utm || r.src_page) ? { from: r.src_from || null, ref: r.src_ref || null, utm: r.src_utm || null, page: r.src_page || null } : null, created_at: r.created_at, last_mail_at: r.last_mail_at || null, mail_count: r.mail_count || 0 });
   const shapeDl = r => ({ id: r.id, kind: 'download', recipient_key: 'download:' + r.id, company: r.company, name: r.name, email: r.email, interest: r.interest, note: r.note, spam: r.spam || null, created_at: r.created_at, last_mail_at: r.last_mail_at || null, mail_count: r.mail_count || 0, sent_note: r.sent_note || null });
   const q = (rows, s, fields) => { if (!s) return rows; const t = String(s).toLowerCase(); return rows.filter(r => fields.some(f => String(r[f] || '').toLowerCase().includes(t))); };
   const lim = (rows, n, d = 50) => rows.slice(0, Math.max(1, Math.min(500, toInt(n) || d)));
@@ -110,7 +110,7 @@ module.exports = function mountMcp(app, deps) {
 
   // ---------- bảng tool ----------
   const TOOLS = [
-    { name: 'admin_get_stats', title: '概況', scope: 'read', description: 'Counts: inquiries (new/total), downloads, posts (published/draft/total) and top viewed posts.',
+    { name: 'admin_get_stats', title: '概況', scope: 'read', description: 'Counts: inquiries (new/total), downloads, posts (published/draft/total), top viewed posts, and leadSources30d = where the last 30 days of real inquiries came from (from = page/article read before the form, ref = external site such as google.com / chatgpt.com, utm).',
       inputSchema: obj({}), run: ctx => callRoute(ctx, 'get', '/api/stats') },
     { name: 'admin_list_inquiries', title: '問い合わせ一覧', scope: 'read', description: 'Contact-form inquiries (お問い合わせ) newest first. spam="sales" (営業・売り込み) or "bot" = filtered as junk; do not reply to those. Contains customer personal data — use only for the operator\'s own work.',
       inputSchema: obj({ status: { type: 'string', enum: ['new', 'replied', 'done'] }, q: { type: 'string', description: 'search company/name/email/message' }, limit: { type: 'integer', minimum: 1, maximum: 500 } }),
