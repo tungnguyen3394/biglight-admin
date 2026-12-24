@@ -669,7 +669,7 @@ async function renderInquiries(){
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{INQF=t.dataset.f;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));paintInq();});
   $('#reload').onclick=loadInq;
   { const b=$('#delsel'); if(b) b.onclick=()=>bulkDelete('/api/inquiries',loadInq); }
-  $('#csv').onclick=()=>{ const ids=checkedIds(); const rows=ids.length?INQ.filter(r=>ids.includes(String(r.id))):INQ; csv(rows,['id','受信','会社','氏名','メール','電話','種別','状態','分類','内容','最終メール送信'],r=>[r.id,fmt(r.created_at),r.company,r.name,r.email,r.tel,r.kind||'',ST[r.status],SPAM_LABEL[r.spam]||'',r.message,r.last_mail_at?fmt(r.last_mail_at):''],'inquiries.csv','inquiry'); };
+  $('#csv').onclick=()=>{ const ids=checkedIds(); const rows=ids.length?INQ.filter(r=>ids.includes(String(r.id))):INQ; csv(rows,['id','受信','会社','氏名','メール','電話','種別','状態','分類','内容','最終メール送信','読んでいたページ','流入元サイト'],r=>[r.id,fmt(r.created_at),r.company,r.name,r.email,r.tel,r.kind||'',ST[r.status],SPAM_LABEL[r.spam]||'',r.message,r.last_mail_at?fmt(r.last_mail_at):'',r.src_from||'',r.src_ref||r.src_utm||''],'inquiries.csv','inquiry'); };
   await loadInq();
 }
 async function loadInq(){ $('#body').innerHTML='<div class="empty">読み込み中…</div>';
@@ -724,6 +724,7 @@ async function renderInquiryDetail(id,noPush){
     </div>
     ${r.spam?`<div class="dcard" style="background:#f6f6f6"><div class="dlbl">${SPAM_LABEL[r.spam]||''}と判定（通知メール・自動返信なし）</div><div class="sub">理由: ${esc(r.spam_reason||'—')}</div></div>`:''}
     <div class="dcard"><div class="dlbl">お問い合わせ内容${r.kind?' ・ 種別: '+esc(r.kind):''}</div><div class="dmsg">${esc(r.message)||'—'}</div>${trBar(r.message)}</div>
+    ${(r.src_from||r.src_ref||r.src_utm||r.src_page)?`<div class="dcard"><div class="dlbl">流入元</div><div class="sub">${[r.src_from&&('読んでいたページ: <a href="https://'+esc(r.src_from)+'" target="_blank" rel="noopener">'+esc(r.src_from)+'</a>'),r.src_ref&&('流入元サイト: '+esc(r.src_ref)),r.src_utm&&('utm_source: '+esc(r.src_utm)),r.src_page&&('フォーム: '+esc(r.src_page))].filter(Boolean).join('<br>')}</div></div>`:''}
     <div class="dcard dact">
       ${C(can('inquiries','edit'),`<select class="st selin" id="dst">${['new','replied','done'].map(s=>`<option value="${s}"${r.status===s?' selected':''}>${ST[s]}</option>`).join('')}</select>`)}
       ${C(canMail(),`<button class="btn" style="${MAIL_BTN_CSS}" onclick="openMailCompose('inquiry',['${r.id}'])">${IC.send} メール送信</button>`)}
