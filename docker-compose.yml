@@ -18,6 +18,8 @@ services:
       caddy.header.?X-Content-Type-Options: nosniff
       caddy.header.?X-Frame-Options: SAMEORIGIN
       caddy.header.?Referrer-Policy: strict-origin-when-cross-origin
+      # 2026-12-26 SEO 監査: 検索 に 出さない 印 を すべて の 応答（PDF・JSON も）に 付ける
+      caddy.header.X-Robots-Tag: "noindex, nofollow"
     networks: [web]
 
 networks:
