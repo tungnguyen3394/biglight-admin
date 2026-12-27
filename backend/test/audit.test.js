@@ -397,6 +397,28 @@ async function call(p, opt) {
     assert.strictEqual(li.json.result.isError, false, li.text);
   });
 
+  await ok('監査ログ: canonical_url・robots_follow の 変更前→変更後 が 残る（画面 と API/MCP の 両方）', async () => {
+    const mk = await call('/api/posts', { method: 'POST', cookie: A, body: { title: '監査canonical', body: '<p>x</p>', status: 'draft' } });
+    assert.strictEqual(mk.status, 200, mk.text); const id = mk.json.item.id;
+    const last = async () => (await pool.query("SELECT actor_name,detail FROM audit_logs WHERE entity='post' AND action='update' AND entity_id=$1 ORDER BY id DESC LIMIT 1", [String(id)])).rows[0];
+    const u = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { canonical_url: 'https://biglight.jp/contact/', robots_follow: false } });
+    assert.strictEqual(u.status, 200, u.text);
+    const a1 = await last();
+    assert.deepStrictEqual(a1.detail.canonical_url, { from: null, to: '/contact/' });
+    assert.deepStrictEqual(a1.detail.robots_follow, { from: true, to: false });
+    assert.strictEqual(a1.detail.robots_index, undefined);   // 変えていない 項目は 出ない
+    assert.ok(!/^API:/.test(a1.actor_name || ''));
+    const k = (await call('/api/api-keys', { method: 'POST', cookie: A, body: { name: 'canon', scopes: ['read', 'write'] } })).json.key;
+    const c = await call('/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + k }, body: { jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'admin_update_post', arguments: { id, canonical_url: 'https://biglight.jp/company/', robots_follow: true } } } });
+    assert.strictEqual(c.json.result.isError, false, c.text);
+    const a2 = await last();
+    assert.ok(/^API:canon／/.test(a2.actor_name), a2.actor_name);
+    assert.deepStrictEqual(a2.detail.canonical_url, { from: '/contact/', to: '/company/' });
+    assert.deepStrictEqual(a2.detail.robots_follow, { from: false, to: true });
+    await call('/api/posts/' + id, { method: 'DELETE', cookie: A });
+  });
+
   await ok('trong suốt bài test máy chủ không in unhandledRejection', async () => { assert.ok(!/unhandledRejection/.test(srvLog), srvLog.slice(-500)); });
 
   console.log('\n2026-11-01 資料請求の設定');
@@ -615,6 +637,35 @@ async function call(p, opt) {
     assert.deepStrictEqual([row2.src_page, row2.src_from, row2.src_ref, row2.src_utm], [null, null, null, null]);
     const st = (await call('/api/stats', { cookie: A })).json;
     assert.ok(st.leadSources30d.some(x => x.from === 'tokutei.biglight.jp/articles/abc-def/' && x.ref === 'google.com'));
+  });
+  await ok('流入元の 見分け（部品）: AI アシスタントの ホスト名・utm_source は ai、それ以外は 空', async () => {
+    const { leadChannel, leadChannelLabel, isAiHost } = require('../leadSource');
+    for (const h of ['chatgpt.com', 'chat.openai.com', 'openai.com', 'perplexity.ai', 'www.perplexity.ai', 'claude.ai', 'copilot.microsoft.com', 'gemini.google.com', 'bard.google.com', 'you.com', 'phind.com', 'WWW.ChatGPT.com', 'https://chatgpt.com/c/abc'])
+      assert.strictEqual(leadChannel({ ref: h, utm: '' }), 'ai', h);
+    for (const h of ['google.com', 'bing.com', 'microsoft.com', 'facebook.com', 't.co', 'notchatgpt.com', 'chatgpt.com.evil.example', 'thankyou.com', 'myclaude.ai', ''])
+      assert.strictEqual(leadChannel({ ref: h, utm: '' }), '', h);
+    assert.strictEqual(leadChannel({ ref: '', utm: 'chatgpt.com' }), 'ai');
+    assert.strictEqual(leadChannel({ ref: 'google.com', utm: 'perplexity.ai' }), 'ai');
+    assert.strictEqual(leadChannel({ ref: '', utm: 'facebook' }), '');
+    assert.strictEqual(leadChannel({ ref: null, utm: undefined }), ''); assert.strictEqual(leadChannel(null), '');
+    assert.strictEqual(isAiHost('chatgpt'), false);
+    assert.strictEqual(leadChannelLabel('ai'), 'AI検索'); assert.strictEqual(leadChannelLabel(''), '');
+  });
+  await ok('概況: AI から 来た 問い合わせの 行に channel=ai・「AI検索」、件数は leadSourcesAi30d', async () => {
+    const before = (await call('/api/stats', { cookie: A })).json;
+    assert.strictEqual(before.leadSourcesAi30d, 0);
+    assert.ok(before.leadSources30d.every(x => x.channel === '' && x.channelLabel === ''));
+    let r = await inq('192.0.2.79', { email: 'src3@example.com', message: '特定技能の受入れを検討しています', ft: FT, src: { page: 'biglight.jp/contact/', ref: 'https://chatgpt.com/', utm: '' } });
+    assert.strictEqual(r.status, 200, r.text);
+    r = await inq('192.0.2.80', { email: 'src4@example.com', message: '特定技能の受入れを検討しています', ft: FT, src: { page: 'biglight.jp/contact/', utm: 'perplexity.ai' } });
+    assert.strictEqual(r.status, 200, r.text);
+    const st = (await call('/api/stats', { cookie: A })).json;
+    assert.strictEqual(st.leadSourcesAi30d, 2);
+    const ai = st.leadSources30d.filter(x => x.channel === 'ai');
+    assert.deepStrictEqual(ai.map(x => x.ref || x.utm).sort(), ['chatgpt.com', 'perplexity.ai']);
+    assert.ok(ai.every(x => x.channelLabel === 'AI検索' && x.n === 1));
+    const g = st.leadSources30d.find(x => x.ref === 'google.com');
+    assert.deepStrictEqual(Object.keys(g).sort(), ['channel', 'channelLabel', 'from', 'n', 'ref', 'utm']); assert.strictEqual(g.channel, '');
   });
   await ok('HR Magazine の 記事は 起動時に 1 回だけ 特定技能ノート へ 移る（slug・日付は そのまま）', async () => {
     const pg = new Pool({ connectionString: DB });
