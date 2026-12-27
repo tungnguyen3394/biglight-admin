@@ -14,6 +14,7 @@ const { normalizePostLinks, findBrokenPostLinks } = require('./postLinks');
 const mountMcp = require('./mcp');
 const { cleanHtml, safeUrl, safeUrlList } = require('./sanitize');
 const spam = require('./spam');
+const { leadChannel, leadChannelLabel } = require('./leadSource');
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
@@ -881,8 +882,12 @@ app.get('/api/stats', requireAuth, async (_q, res) => {
     const e2 = await pool.query("SELECT COUNT(*)::int n FROM downloads WHERE spam IS NULL");
     const top = await pool.query("SELECT id,slug,title,views,status,site FROM posts ORDER BY views DESC, created_at DESC LIMIT 10");
     // 2026-12-24: 30 日の 問い合わせ（営業・迷惑を 除く）が どこから 来たか
-    const ls = await pool.query("SELECT COALESCE(src_from,'') AS \"from\", COALESCE(src_ref,'') AS ref, COALESCE(src_utm,'') AS utm, COUNT(*)::int n FROM inquiries WHERE spam IS NULL AND created_at > now() - interval '30 days' GROUP BY 1,2,3 ORDER BY n DESC LIMIT 30");
-    res.json({ inquiriesNew: a.rows[0].n, inquiriesTotal: b.rows[0].n, postsPublished: c.rows[0].n, postsTotal: d.rows[0].n, postsDraft: dr.rows[0].n, downloadsTotal: e2.rows[0].n, inquiriesSpam30d: sp.rows[0].n, topPosts: top.rows, leadSources30d: ls.rows });
+    const ls = await pool.query("SELECT COALESCE(src_from,'') AS \"from\", COALESCE(src_ref,'') AS ref, COALESCE(src_utm,'') AS utm, COUNT(*)::int n FROM inquiries WHERE spam IS NULL AND created_at > now() - interval '30 days' GROUP BY 1,2,3 ORDER BY n DESC");
+    // 2026-12-26: AI アシスタント（ChatGPT・Perplexity など）から 来た 行に 印（channel='ai'・「AI検索」）。件数は 上位 30 行 で 切る 前に 数える
+    const lsAll = ls.rows.map(x => { const ch = leadChannel(x); return { ...x, channel: ch, channelLabel: leadChannelLabel(ch) }; });
+    const lsAi = lsAll.reduce((s, x) => s + (x.channel === 'ai' ? x.n : 0), 0);
+    ls.rows = lsAll.slice(0, 30);
+    res.json({ inquiriesNew: a.rows[0].n, inquiriesTotal: b.rows[0].n, postsPublished: c.rows[0].n, postsTotal: d.rows[0].n, postsDraft: dr.rows[0].n, downloadsTotal: e2.rows[0].n, inquiriesSpam30d: sp.rows[0].n, topPosts: top.rows, leadSources30d: ls.rows, leadSourcesAi30d: lsAi });
   } catch (e) { serverErr(res, e); }
 });
 
@@ -1334,7 +1339,7 @@ app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req,
     const r = await pool.query(
       `UPDATE posts SET ${PCOLS.map((c, i) => c + '=$' + (i + 1)).join(',')},site=$${PCOLS.length + 2},updated_at=now() WHERE id=$${PCOLS.length + 1} RETURNING *`,
       [...vals, req.params.id, ps.site]);
-    const d = diffOf(old, r.rows[0], ['title', 'slug', 'category', 'status', 'published_at', 'author', 'tags', 'seo_title', 'meta_description', 'focus_keyword', 'cover_image', 'robots_index', 'pinned', 'featured', 'site']);
+    const d = diffOf(old, r.rows[0], ['title', 'slug', 'category', 'status', 'published_at', 'author', 'tags', 'seo_title', 'meta_description', 'focus_keyword', 'cover_image', 'canonical_url', 'robots_index', 'robots_follow', 'pinned', 'featured', 'site']);
     if (old.body !== r.rows[0].body) d.body = { changed: true };
     if (Object.keys(d).length) audit(req, 'update', 'post', old.id, '記事を編集: ' + r.rows[0].title, d);
     res.json({ item: r.rows[0] });

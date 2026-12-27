@@ -110,7 +110,7 @@ module.exports = function mountMcp(app, deps) {
 
   // ---------- bảng tool ----------
   const TOOLS = [
-    { name: 'admin_get_stats', title: '概況', scope: 'read', description: 'Counts: inquiries (new/total), downloads, posts (published/draft/total), top viewed posts, and leadSources30d = where the last 30 days of real inquiries came from (from = page/article read before the form, ref = external site such as google.com / chatgpt.com, utm).',
+    { name: 'admin_get_stats', title: '概況', scope: 'read', description: 'Counts: inquiries (new/total), downloads, posts (published/draft/total), top viewed posts, and leadSources30d = where the last 30 days of real inquiries came from (from = page/article read before the form, ref = external site such as google.com / chatgpt.com, utm; channel = "ai" with channelLabel "AI検索" when ref or utm is an AI assistant such as chatgpt.com / perplexity.ai / claude.ai / gemini.google.com, otherwise empty), and leadSourcesAi30d = how many of those inquiries came from AI assistants.',
       inputSchema: obj({}), run: ctx => callRoute(ctx, 'get', '/api/stats') },
     { name: 'admin_list_inquiries', title: '問い合わせ一覧', scope: 'read', description: 'Contact-form inquiries (お問い合わせ) newest first. spam="sales" (営業・売り込み) or "bot" = filtered as junk; do not reply to those. Contains customer personal data — use only for the operator\'s own work.',
       inputSchema: obj({ status: { type: 'string', enum: ['new', 'replied', 'done'] }, q: { type: 'string', description: 'search company/name/email/message' }, limit: { type: 'integer', minimum: 1, maximum: 500 } }),
