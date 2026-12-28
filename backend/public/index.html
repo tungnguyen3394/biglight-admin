@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
 <title>BIGLIGHT 管理画面</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#071e46">
 <script src="https://accounts.google.com/gsi/client" async></script>
 <link href="/vendor/quill.snow.css" rel="stylesheet">
 <script src="/vendor/quill.min.js"></script>
@@ -362,12 +367,50 @@
     .mlh .h1{font-size:18px}.tpltools .selin{flex:1 1 100%}
     .toolbar .btn{flex:1 1 auto;justify-content:center}
   }
+  /* ===== 2026-12-28 ロゴ・上 2 割（一覧を 先に 見せる）・タッチ ===== */
+  .bmark{flex-shrink:0;display:block}
+  .side .brand{display:flex;align-items:center;gap:9px;font-size:16px;letter-spacing:2.5px}
+  .mbrand{display:flex;align-items:center;gap:8px}
+  .lcard .lmk{display:block;margin:0 auto 12px}
+  .side .me{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px}
+  .side .me img{margin-right:0}
+  .side .me .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .side .logout{margin-top:0;flex-shrink:0}
+  .crumb{display:none}
+  .crumb.st{display:block;margin-bottom:12px}
+  .h1{margin-bottom:12px}
+  .chk2 li.gh{grid-column:1/-1;color:#334155;font-weight:700;margin-top:8px}
+  .chk2 li.gh:first-child{margin-top:0}
+  .tk .corp-only{display:none}
+  .catscroll .chipcat{white-space:nowrap;flex-shrink:0}
+  @media(min-width:821px){
+    .main{padding:18px 28px}
+    .h1{font-size:20px}
+    .toolbar{margin-bottom:10px}
+    th,td{padding:9px 12px}
+    .cards.six{grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:16px}
+    .cards.six .stat{padding:12px 14px}.cards.six .stat .n{font-size:22px}
+    .rowline{max-width:24vw}#app.collapsed .rowline{max-width:32vw}
+  }
+  @media(max-width:820px){
+    .main>.h1{display:none}
+    .toolbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-bottom:10px}
+    .toolbar::-webkit-scrollbar{display:none}
+    .toolbar>*{flex-shrink:0;white-space:nowrap}
+    .toolbar .btn{flex:0 0 auto;padding:8px 11px}
+  }
+  /* BIGLIGHT 全アプリ 共通の 決まり: タッチ端末では ボタン・見出し・タブ を 長押し しても 文字が 選択されない */
+  @media (hover: none) and (pointer: coarse){
+    :where(button, a, summary, label, th, nav, [role=button], [role=tab], [role=menuitem], [role=link], [onclick], .btn, .badge, .chip, .tab, .tabs, .seg, .pill, .epanel-h, .mcard, tr.clk){user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+    :where(input, textarea, select, [contenteditable], [contenteditable] *, .copy-ok, .copy-ok *, .dmsg, .dv, .trout){user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+  }
 </style>
 </head>
 <body>
 
 <div id="login">
   <div class="lcard">
+    <img class="lmk" src="/logo-mark.png" width="60" height="56" alt="BIGLIGHT">
     <div class="mark" id="lmark">BIGLIGHT</div>
     <div class="sub">管理画面 / Admin</div>
     <div id="gbtn"></div>
@@ -379,7 +422,7 @@
   <button class="mtbtn" id="mMenu" aria-label="メニュー">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
   </button>
-  <div class="mbrand" id="mbrand">BIGLIGHT<small>ADMIN</small></div>
+  <div class="mbrand" id="mbrand"><img class="bmark" src="/logo-mark.png" width="24" height="23" alt=""><span>BIGLIGHT<small>ADMIN</small></span></div>
   <div id="mtitle"></div>
 </div>
 <div id="sideOv" onclick="closeDrawer()"></div>
@@ -389,7 +432,7 @@
       <button class="menu-btn" id="menuBtn" title="メニューを開閉">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
-      <div class="brand" id="sbrand">BIGLIGHT<small>ADMIN</small></div>
+      <div class="brand" id="sbrand"><img class="bmark" src="/logo-mark.png" width="30" height="28" alt=""><span>BIGLIGHT<small>ADMIN</small></span></div>
     </div>
     <nav class="nav">
       <a class="active" data-page="dashboard">
@@ -595,7 +638,7 @@ function showApp(user){
   $('#login').style.display='none'; $('#app').style.display='grid';
   $('#me').innerHTML=(user.picture?`<img src="${user.picture}" referrerpolicy="no-referrer">`:'')+`<span class="who">${esc(user.name||user.email)}</span><div class="logout" id="logout">ログアウト</div>`;
   $('#logout').onclick=async()=>{ await api('/api/logout',{method:'POST'}); location.reload(); };
-  document.querySelectorAll('.nav a').forEach(a=>a.onclick=()=>{ closeDrawer(); go(a.dataset.page); });
+  document.querySelectorAll('.nav a').forEach(a=>a.onclick=()=>{ closeDrawer(); if(!edLeaveOk()) return; go(a.dataset.page); });
   if(localStorage.getItem('sideCollapsed')==='1') $('#app').classList.add('collapsed');
   $('#menuBtn').onclick=()=>{ const c=$('#app').classList.toggle('collapsed'); localStorage.setItem('sideCollapsed',c?'1':'0'); };
   if($('#mMenu')) $('#mMenu').onclick=openDrawer;
@@ -691,7 +734,7 @@ function paintInq(){
     <td class="ell"><span class="rowline">${esc((r.message||'').replace(/\s+/g,' ').trim())||'—'}</span></td>
     <td class="nowrap">${spamPill(r)||`<span class="pill ${r.status}">${ST[r.status]}</span>`}</td>
     <td class="nowrap">${mailBadge(r)}</td>
-    <td class="nowrap">${stSel(r)}${C(can('inquiries','del'),`<br><button class="del" data-del="${r.id}" style="margin-top:6px">削除</button>`)}${(!can('inquiries','edit')&&!can('inquiries','del'))?'<span class="sub">閲覧のみ</span>':''}</td></tr>`).join('')}</tbody></table></div>
+    <td class="nowrap">${stSel(r)}${C(can('inquiries','del'),`<button class="del" data-del="${r.id}" style="margin-left:8px">削除</button>`)}${(!can('inquiries','edit')&&!can('inquiries','del'))?'<span class="sub">閲覧のみ</span>':''}</td></tr>`).join('')}</tbody></table></div>
     <div class="mcards">${rows.map(r=>`<div class="mcard clk" data-open="renderInquiryDetail" data-id="${r.id}">
       <label class="mchk"><input type="checkbox" class="rowchk" value="${r.id}"></label>
       <div class="mbody"><div class="mtop"><b>${esc(r.company)||esc(r.name)||'—'}</b>${spamPill(r)||`<span class="pill ${r.status}">${ST[r.status]}</span>`}</div>
@@ -748,7 +791,7 @@ async function renderInquiryDetail(id,noPush){
 
 /* ===== 資料一覧（2026-11-01）: 顧客へ送る資料を その場で開く ===== */
 async function renderMaterials(){
-  $('#main').innerHTML=dlHead()+'<div class="crumb">読み込み中…</div>'; bindDlHead();
+  $('#main').innerHTML=dlHead()+'<div class="crumb st">読み込み中…</div>'; bindDlHead();
   let items=null; try{ const r=await api('/api/shiryo-list'); if(r.ok) items=(await r.json()).items; }catch(e){}
   if(!items){ $('#main').innerHTML=dlHead()+'<div class="tablewrap"><div class="empty">資料一覧を読み込めませんでした。</div></div>'; return; }
   $('#main').innerHTML=`${dlHead()}<div class="crumb">お客様へお送りしている資料</div>
@@ -763,7 +806,7 @@ async function renderMaterials(){
 const PRT_SPEC=[['仕上がりサイズ','A4 縦（210×297mm）'],['ページ数','16ページ（表紙込み）'],['製本','中綴じ・左綴じ'],['印刷','両面フルカラー'],['データ','単ページPDF・塗り足し 各辺3mm（216×303mm）・トンボなし'],['色','RGB']];
 const PRT_FILE={nyuko:['入稿用PDF','塗り足し3mm・単ページ'],book:['ページ順PDF','複合機の 小冊子（中とじ）機能で。用紙 A3・左とじ'],sra3:['白フチなし（断裁）','SRA3（320×450）か A3ノビ・両面・短辺とじ・100%。ホチキス後、トンボで断裁 → A4 ぴったり'],a3full:['A3 フチなし','A3・両面・短辺とじ・100%・プリンタの「フチなし」オン'],a3:['面付け済み A3','A3・両面・短辺とじ・100%。周囲 約6mm 白'],a4:['面付け済み A4','A4・両面・短辺とじ・100%。仕上がりは A5']};
 async function renderPrint(){
-  $('#main').innerHTML=dlHead()+'<div class="crumb">読み込み中…</div>'; bindDlHead();
+  $('#main').innerHTML=dlHead()+'<div class="crumb st">読み込み中…</div>'; bindDlHead();
   let items=null; try{ const r=await api('/api/print-list'); if(r.ok) items=(await r.json()).items; }catch(e){}
   if(!items){ $('#main').innerHTML=dlHead()+'<div class="tablewrap"><div class="empty">印刷データを読み込めませんでした。</div></div>'; bindDlHead(); return; }
   const mb=n=>n?(n/1048576).toFixed(1)+' MB':'';
@@ -907,7 +950,7 @@ async function renderDownloadDetail(id,noPush){
 async function renderPosts(){
   await loadCats();
   $('#main').innerHTML=`<div class="h1">記事・お知らせ</div><div class="crumb">記事の作成・公開（${PUB.host}${PUB.path} に表示${TK?'・公開から 約10分で サイトに反映':''}）</div>
-    <div class="seg blue" id="psiteTabs" style="margin-bottom:14px">${Object.keys(SITES).map(k=>`<button data-psite="${k}" class="${PSITE===k?'on':''}">${SITES[k].tab}<span id="pcnt_${k}"></span></button>`).join('')}</div>
+    <div class="seg blue" id="psiteTabs" style="margin-bottom:8px">${Object.keys(SITES).map(k=>`<button data-psite="${k}" class="${PSITE===k?'on':''}">${SITES[k].tab}<span id="pcnt_${k}"></span></button>`).join('')}</div>
     <div class="toolbar">
       ${C(can('posts','create'),`<button class="btn navy" id="new">${IC.plus} 新規作成</button>`)}
       ${C(can('posts','edit')&&!TK,`<button class="btn" id="catbtn">${IC.tag} カテゴリ管理</button>`)}
@@ -970,6 +1013,12 @@ function renderCatMgr(){
   document.querySelectorAll('button[data-cdel]').forEach(b=>b.onclick=async()=>{ if(!confirm('このカテゴリを削除しますか？'))return; await api('/api/categories/'+b.dataset.cdel,{method:'DELETE'}); await loadCats(); renderCatMgr(); });
 }
 let quill=null;
+// 記事エディタ: 保存していない 変更 が ある まま 離れない（タブを 閉じる・メニュー・一覧へ）
+let ED_DIRTY=false;
+function edOpen(){ return !!document.getElementById('qeditor'); }
+function edMarkDirty(e){ if(edOpen()&&e&&e.target&&e.target.closest&&e.target.closest('.epanel')) ED_DIRTY=true; }
+function edLeaveOk(){ if(!(ED_DIRTY&&edOpen())) return true; if(!confirm('保存していない 変更 が あります。このまま 離れますか？')) return false; ED_DIRTY=false; return true; }
+window.addEventListener('beforeunload',e=>{ if(ED_DIRTY&&edOpen()){ e.preventDefault(); e.returnValue=''; } });
 function epToggle(h){ h.parentElement.classList.toggle('closed'); }
 function ytId(u){ const m=String(u||'').match(/(?:youtu\.be\/|[?&]v=|embed\/)([A-Za-z0-9_\-]{6,})/); return m?m[1]:''; }
 let _blocksReady=false;
@@ -977,7 +1026,7 @@ function ensureBlocks(){ ensureTableBlot(); if(_blocksReady||!window.Quill) retu
   const BE=Quill.import('blots/block/embed');
   class RawBlock extends BE{ static create(v){ const n=super.create(); n.setAttribute('contenteditable','false'); n.innerHTML=v; return n; } static value(n){ return n.innerHTML; } }
   RawBlock.blotName='rawblock'; RawBlock.tagName='div'; RawBlock.className='nrawblock'; Quill.register(RawBlock,true); _blocksReady=true; }
-function epanel(icon,title,badge,body,open){ return `<div class="epanel${open===false?' closed':''}"><div class="epanel-h" onclick="epToggle(this)">${icon} ${esc(title)}${badge?`<span class="ep-badge">${badge}</span>`:'<span style="margin-left:auto"></span>'}<span class="ep-ar">▾</span></div><div class="epanel-b">${body}</div></div>`; }
+function epanel(icon,title,badge,body,open,cls){ return `<div class="epanel${open===false?' closed':''}${cls?' '+cls:''}"><div class="epanel-h" onclick="epToggle(this)">${icon} ${esc(title)}${badge?`<span class="ep-badge">${badge}</span>`:'<span style="margin-left:auto"></span>'}<span class="ep-ar">▾</span></div><div class="epanel-b">${body}</div></div>`; }
 async function renderEditor(id,noPush){
   if(!noPush) setPath(id?'/posts/'+id:'/posts/new'); setActive('posts'); window.scrollTo(0,0);
   let p={site:PSITE,title:'',slug:'',category:TK?'tokutei':'news',subcategory:'',excerpt:'',body:'',cover_image:'',cover_alt:'',cover_caption:'',cover_title:'',lazy_load:true,meta_description:'',seo_title:'',focus_keyword:'',sub_keyword:'',related_keywords:'',canonical_url:'',robots_index:true,robots_follow:true,og_title:'',og_description:'',og_image:'',status:'draft',author:'BIGLIGHT編集部',tags:'',faq:[],cta_blocks:[],jsonld_types:{article:true,breadcrumb:true,organization:true,faq:false,video:false,howto:false},related_articles:'',related_category:'',download_pdf:'',consult_block:false,pinned:false,featured:false,published_at:'',created_at:'',updated_at:''};
@@ -999,7 +1048,7 @@ async function renderEditor(id,noPush){
     <div class="efg"><label>スラッグ（URL）</label><div style="display:flex;gap:8px"><input id="f_slug" value="${esc(p.slug)}" placeholder="article-url"><button class="btn" id="autoslug" title="タイトルから生成">${IC.magic}</button></div></div>
     <div class="jgrid">
       <div class="efg"><label>カテゴリ</label><div style="display:flex;gap:8px"><select id="f_cat">${catOpts}</select><button class="btn" id="catbtn2"${TK?' style="display:none"':''}>管理</button></div></div>
-      <div class="efg"><label>サブカテゴリ</label><input id="f_subcat" value="${esc(p.subcategory)}"></div>
+      <div class="efg corp-only"><label>サブカテゴリ</label><input id="f_subcat" value="${esc(p.subcategory)}"></div>
     </div>
     <div class="jgrid">
       <div class="efg"><label>著者</label><select id="f_author">${authOpts}</select></div>
@@ -1013,24 +1062,24 @@ async function renderEditor(id,noPush){
       <button data-st="draft" class="${statusVal==='draft'?'on':''}">下書き</button>
       <button data-st="published" class="${statusVal==='published'?'on':''}">公開</button>
       <button data-st="scheduled" class="${statusVal==='scheduled'?'on':''}">予約</button></div></div>
-    <div class="efg"><label>表示オプション</label><div style="display:flex;gap:22px;flex-wrap:wrap">${tg('f_pinned','固定（Pinned）',p.pinned)}${tg('f_featured','注目（Featured）',p.featured)}</div></div>`;
+    <div class="efg corp-only"><label>表示オプション</label><div style="display:flex;gap:22px;flex-wrap:wrap">${tg('f_pinned','固定（Pinned）',p.pinned)}${tg('f_featured','注目（Featured）',p.featured)}</div></div>`;
   const seo=`
     <div class="efg"><label>SEOタイトル <span class="cnt" id="cSeo">0 / 60</span></label><input id="f_seotitle" value="${esc(p.seo_title)}" placeholder="検索結果に表示されるタイトル"></div>
-    <div class="efg"><label>メタディスクリプション <span class="cnt" id="cMeta">0 / 160</span></label><textarea id="f_meta" placeholder="検索結果に表示される説明文（120〜160文字）">${esc(p.meta_description)}</textarea></div>
+    <div class="efg"><label>メタディスクリプション <span class="cnt" id="cMeta">0 / 120</span></label><textarea id="f_meta" placeholder="検索結果に表示される説明文（70〜120文字）">${esc(p.meta_description)}</textarea></div>
     <div class="efg"><label>フォーカスキーワード</label><input id="f_kw" value="${esc(p.focus_keyword)}" placeholder="例）特定技能 介護"></div>
     <div class="efg"><label>サブキーワード</label><input id="f_subkw" value="${esc(p.sub_keyword)}"></div>
     <div class="efg"><label>関連キーワード <span class="hint">（Enter で追加）</span></label><div class="tagwrap" id="relkwWrap"><span id="relkwChips"></span><input id="f_relkw" placeholder="Enter で追加"></div></div>
-    <div class="efg"><label>Canonical URL</label><input id="f_canon" value="${esc(p.canonical_url)}" placeholder="空欄=自動"></div>
+    <div class="efg corp-only"><label>Canonical URL</label><input id="f_canon" value="${esc(p.canonical_url)}" placeholder="空欄=自動"></div>
     <div class="jgrid">
       <div class="efg"><label>Robots（インデックス）</label><div class="seg" id="segIdx"><button data-v="1" class="${robotsIdx?'on':''}">Index</button><button data-v="0" class="${!robotsIdx?'on':''}">Noindex</button></div></div>
-      <div class="efg"><label>Robots（フォロー）</label><div class="seg" id="segFol"><button data-v="1" class="${robotsFol?'on':''}">Follow</button><button data-v="0" class="${!robotsFol?'on':''}">Nofollow</button></div></div>
+      <div class="efg corp-only"><label>Robots（フォロー）</label><div class="seg" id="segFol"><button data-v="1" class="${robotsFol?'on':''}">Follow</button><button data-v="0" class="${!robotsFol?'on':''}">Nofollow</button></div></div>
     </div>
     <div class="efg" style="margin-bottom:0"><label>リアルタイム分析</label><div id="analyBox"></div></div>`;
   const cover=`
     <div class="efg"><label>画像URL</label><input id="f_cover" value="${esc(p.cover_image)}" placeholder="https://…"></div>
     <div style="display:flex;gap:10px;margin-bottom:14px"><label class="upbtn" style="display:inline-flex;align-items:center;gap:7px">${IC.upload}<span id="upbtntext">アップロード</span><input type="file" id="f_file" accept="image/jpeg,image/png,image/webp" hidden></label><img class="upprev" id="upprev" alt=""></div>
     <div class="efg"><label>Alt テキスト <span style="color:#e23b3b">*</span></label><input id="f_coveralt" value="${esc(p.cover_alt)}" placeholder="画像の説明（SEO必須）"></div>
-    <div class="jgrid"><div class="efg"><label>キャプション</label><input id="f_covercap" value="${esc(p.cover_caption)}"></div><div class="efg"><label>画像タイトル</label><input id="f_covertitle" value="${esc(p.cover_title)}"></div></div>
+    <div class="jgrid corp-only"><div class="efg"><label>キャプション</label><input id="f_covercap" value="${esc(p.cover_caption)}"></div><div class="efg"><label>画像タイトル</label><input id="f_covertitle" value="${esc(p.cover_title)}"></div></div>
     <div>${tg('f_lazy','遅延読み込み（Lazy Load）',p.lazy_load!==false)}</div>`;
   const og=`<div class="efg"><label>OG タイトル</label><input id="f_ogtitle" value="${esc(p.og_title)}" placeholder="空欄=タイトルを使用"></div>
     <div class="efg"><label>OG ディスクリプション</label><textarea id="f_ogdesc" placeholder="空欄=メタ説明を使用">${esc(p.og_description)}</textarea></div>
@@ -1053,13 +1102,13 @@ async function renderEditor(id,noPush){
     ${epanel(IC.doc,'基本情報','',basic,true)}
     ${epanel(IC.search,'SEO設定','RankMath',seo,true)}
     ${epanel(IC.image,'アイキャッチ画像','',cover,true)}
-    ${epanel(IC.link,'Open Graph / SNS','',og,false)}
+    ${epanel(IC.link,'Open Graph / SNS','',og,false,'corp-only')}
     ${epanel(IC.align,'抜粋（Summary）','',`<div class="efg" style="margin-bottom:0"><label>抜粋 <span class="hint">（一覧・SNSに表示・1〜2文）</span></label><textarea id="f_excerpt" style="min-height:80px">${esc(p.excerpt)}</textarea></div>`,false)}
     ${epanel(IC.file,'本文エディター','Rich Text',bodyPanel,true)}
     ${epanel(IC.help,'FAQ','Schema自動',`<div id="faqList"></div><button class="addrow" id="faqAdd">＋ FAQを追加</button>`,false)}
-    ${epanel(IC.link,'関連コンテンツ','',related,false)}
-    ${epanel(IC.mega,'CTA ブロック','',`<div id="ctaList"></div><button class="addrow" id="ctaAdd">＋ CTAを追加</button>`,false)}
-    ${epanel(IC.puzzle,'構造化データ（JSON-LD）','自動生成',jld,false)}
+    ${epanel(IC.link,'関連コンテンツ','',related,false,'corp-only')}
+    ${epanel(IC.mega,'CTA ブロック','',`<div id="ctaList"></div><button class="addrow" id="ctaAdd">＋ CTAを追加</button>`,false,'corp-only')}
+    ${epanel(IC.puzzle,'構造化データ（JSON-LD）','自動生成',jld,false,'corp-only')}
     ${epanel(IC.eye,'Google プレビュー','',`<div class="serp"><div class="serp-url"><span id="sp_host">${PUB.host} › ${PUB.path.replace(/\//g,"")}</span> › <span id="sp_slug">slug</span></div><div class="serp-title" id="sp_title">タイトル</div><div class="serp-desc" id="sp_desc"></div></div>`,true)}
     ${epanel(IC.shield,'SEOスコア / チェックリスト','',`<div class="scorecard"><div class="ring" id="seoRing"><b id="ringN">0<small>/100</small></b></div><div style="flex:1;min-width:260px"><div id="seoVerdict" style="font-weight:800;margin-bottom:4px"></div><ul class="chk2" id="chkList" style="margin:0;padding:0"></ul></div></div>`,true)}
     <div class="estatusbar">
@@ -1105,10 +1154,11 @@ async function renderEditor(id,noPush){
   $('#autoslug').onclick=()=>{ const t=$('#f_title').value.trim(); if(!t)return; $('#f_slug').value=t.toLowerCase().replace(/\s+/g,'-').replace(/[^a-z0-9぀-ヿ一-龯\-]+/g,'').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,80); upd(); };
   $('#catbtn2').onclick=()=>{ renderPosts().then(()=>{ const cb=$('#catbtn'); if(cb) cb.click(); }); };
   /* 掲載先を 変える → カテゴリの 選択肢 と 公開先の 表示 を その場で 入れ替える（入力中の 内容は そのまま） */
+  $('#main').classList.toggle('tk',TK);
   document.querySelectorAll('#segSite button').forEach(b=>b.onclick=async()=>{ if(b.dataset.v===PSITE) return; setPSite(b.dataset.v); await loadCats();
     document.querySelectorAll('#segSite button').forEach(x=>x.classList.toggle('on',x.dataset.v===PSITE));
     $('#f_cat').innerHTML=CATEGORIES.map(c=>`<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join(''); $('#f_cat').value=TK?'tokutei':'news'; if(!$('#f_cat').value&&CATEGORIES[0]) $('#f_cat').value=CATEGORIES[0].slug;
-    $('#catbtn2').style.display=TK?'none':''; $('#pubWhere').textContent=PUB.host+PUB.path; $('#sp_host').textContent=PUB.host+' › '+PUB.path.replace(/\//g,''); });
+    $('#catbtn2').style.display=TK?'none':''; $('#main').classList.toggle('tk',TK); upd(); $('#pubWhere').textContent=PUB.host+PUB.path; $('#sp_host').textContent=PUB.host+' › '+PUB.path.replace(/\//g,''); });
   // segmented
   document.querySelectorAll('#segStatus button').forEach(b=>b.onclick=()=>{ statusVal=b.dataset.st; document.querySelectorAll('#segStatus button').forEach(x=>x.classList.toggle('on',x===b)); });
   document.querySelectorAll('#segIdx button').forEach(b=>b.onclick=()=>{ robotsIdx=b.dataset.v==='1'; document.querySelectorAll('#segIdx button').forEach(x=>x.classList.toggle('on',x===b)); upd(); });
@@ -1121,61 +1171,68 @@ async function renderEditor(id,noPush){
   $('#faqAdd').onclick=()=>{ FAQS.push({q:'',a:''}); renderFaq(); upd(); };
   $('#ctaAdd').onclick=()=>{ CTAS.push({type:'相談予約',label:'相談予約',url:''}); renderCta(); upd(); };
   // ===== 分析 + チェックリスト + スコア =====
+  // [項目, 判定, グループ, corp だけ]。特定技能ノート では CTA・構造化データ は サイト側が 自動で 付ける ので 数えない。
   const CHK=[
-    ['SEOタイトル',d=>{ const t=(d.seo||d.title); return t.length>=30&&t.length<=60; }],
-    ['メタディスクリプション',d=>d.meta.length>=80&&d.meta.length<=160],
-    ['URL（スラッグ）',d=>/^[a-z0-9\-]{3,}$/.test(d.slug)],
-    ['フォーカスキーワード',d=>!!d.kw],
-    ['H1',d=>!!d.title],
-    ['H2',d=>d.h2>0],
-    ['H3',d=>d.h3>0],
-    ['内部リンク',d=>d.intl>0],
-    ['外部リンク',d=>d.extl>0],
-    ['画像ALT',d=>d.hasImg&&d.altOk],
-    ['アイキャッチ画像',d=>!!d.cover],
-    ['FAQ',d=>d.faqN>0],
-    ['CTA',d=>d.ctaN>0||d.consult],
-    ['構造化データ',d=>d.jldArticle],
-    ['Canonical',d=>!!d.slug||!!d.canon],
-    ['Open Graph',d=>!!d.cover||!!d.ogimg],
-    ['モバイル対応',()=>true],
-    ['可読性',d=>d.textLen>=300],
-    ['AI品質',d=>d.textLen>=600&&d.h2>0]
+    ['SEOタイトル 30〜60字',d=>{ const t=(d.seo||d.title); return t.length>=30&&t.length<=60; },'seo'],
+    ['メタディスクリプション 70〜120字',d=>d.meta.length>=70&&d.meta.length<=120,'seo'],
+    ['URL（スラッグ）英小文字・数字・ハイフン',d=>/^[a-z0-9\-]{3,}$/.test(d.slug),'seo'],
+    ['フォーカスキーワード',d=>!!d.kw,'seo'],
+    ['キーワードが タイトルに ある',d=>d.kwInTitle,'seo'],
+    ['H2 が 3つ以上',d=>d.h2>=3,'seo'],
+    ['H3',d=>d.h3>0,'seo'],
+    ['本文 2,000字以上',d=>d.textLen>=2000,'seo'],
+    ['内部リンク 2本以上',d=>d.intl>=2,'seo'],
+    ['アイキャッチ画像',d=>!!d.cover,'seo'],
+    ['画像ALT',d=>d.hasImg&&d.altOk,'seo'],
+    ['CTA',d=>d.ctaN>0||d.consult,'seo',true],
+    ['構造化データ',d=>d.jldArticle,'seo',true],
+    ['冒頭に 結論（最初の 200字）',d=>d.lead,'geo'],
+    ['出典リンク（go.jp など 公的機関）',d=>d.gov>0,'geo'],
+    ['年月つきの 数字（例: 2027年4月）',d=>d.dated,'geo'],
+    ['表 または 箇条書き',d=>d.struct>0,'geo'],
+    ['質問形の 見出し（？で 終わる H2/H3）',d=>d.qh>0,'geo'],
+    ['FAQ 3問以上',d=>d.faqN>=3,'geo'],
+    ['FAQ の 答えが 40字以上',d=>d.faqN>0&&d.faqShort===0,'geo']
   ];
   function analyze(){
     const bd=quill?quill.root.innerHTML:''; const tmp=document.createElement('div'); tmp.innerHTML=bd; const text=(tmp.textContent||'').replace(/\s+/g,'');
-    const imgs=[...tmp.querySelectorAll('img')];
+    const imgs=[...tmp.querySelectorAll('img')]; const raw=(tmp.textContent||''); const own=/^https?:\/\/([a-z0-9-]+\.)?biglight\.jp(\/|$)/i;
+    const links=[...tmp.querySelectorAll('a[href]')].map(x=>x.getAttribute('href')||''); const kwParts=$('#f_kw').value.trim().toLowerCase().split(/[\s　,、]+/).filter(Boolean); const ttl=($('#f_seotitle').value.trim()||$('#f_title').value.trim()).toLowerCase();
     const kw=$('#f_kw').value.trim().toLowerCase();
     const dens= kw&&text? ((text.toLowerCase().split(kw).length-1)*kw.length/text.length*100):0;
     return { title:$('#f_title').value.trim(), seo:$('#f_seotitle').value.trim(), meta:$('#f_meta').value.trim(), slug:$('#f_slug').value.trim(), kw:kw, canon:$('#f_canon').value.trim(), cover:$('#f_cover').value.trim(), ogimg:$('#f_ogimg').value.trim(),
-      h2:(bd.match(/<h2/gi)||[]).length, h3:(bd.match(/<h3/gi)||[]).length, intl:tmp.querySelectorAll('a[href^="/"]').length, extl:tmp.querySelectorAll('a[href^="http"]').length,
+      h2:(bd.match(/<h2/gi)||[]).length, h3:(bd.match(/<h3/gi)||[]).length, intl:links.filter(u=>/^\/(?!\/)/.test(u)||own.test(u)).length, extl:links.filter(u=>/^https?:/i.test(u)&&!own.test(u)).length,
+      gov:links.filter(u=>/^https?:\/\/[^\/]*\.(go|lg)\.jp(\/|$)/i.test(u)).length, lead:/結論/.test(text.slice(0,200)), dated:/20\d\d年\s*\d{1,2}月/.test(raw), struct:tmp.querySelectorAll('table,ul,ol').length,
+      qh:[...tmp.querySelectorAll('h2,h3')].filter(x=>/[？?]\s*$/.test(x.textContent||'')).length, kwInTitle:kwParts.length>0&&kwParts.every(k=>ttl.indexOf(k)>=0), faqShort:FAQS.filter(f=>(f.q||f.a)&&String(f.a||'').replace(/\s+/g,'').length<40).length,
       hasImg:!!($('#f_cover').value.trim())||imgs.length>0, altOk:(!$('#f_cover').value.trim()||!!$('#f_coveralt').value.trim())&&imgs.every(i=>i.getAttribute('alt')), textLen:text.length, dens:dens,
       faqN:FAQS.filter(f=>f.q||f.a).length, ctaN:CTAS.filter(c=>c.label||c.url).length, consult:$('#f_consult')&&$('#f_consult').checked, jldArticle:$('#jld_article')&&$('#jld_article').checked };
   }
   function upd(){ const d=analyze();
     $('#sp_title').textContent=(d.seo||d.title)||'タイトル'; $('#sp_desc').textContent=d.meta||$('#f_excerpt').value||'検索結果に表示される説明文がここに表示されます。'; $('#sp_slug').textContent=d.slug||'slug';
-    $('#cSeo').textContent=(d.seo.length)+' / 60'; $('#cMeta').textContent=(d.meta.length)+' / 160';
+    $('#cSeo').textContent=(d.seo.length)+' / 60'; $('#cMeta').textContent=(d.meta.length)+' / 120';
     // 分析
     const bar=(v,max)=>Math.min(100,Math.round(v/max*100));
     $('#analyBox').innerHTML=`
       <div class="analy"><div class="an-k">タイトル長</div><div class="an-bar"><i style="width:${bar(d.seo.length||d.title.length,60)}%"></i></div><div class="an-v">${d.seo.length||d.title.length} 文字</div></div>
-      <div class="analy"><div class="an-k">ディスクリプション長</div><div class="an-bar"><i style="width:${bar(d.meta.length,160)}%"></i></div><div class="an-v">${d.meta.length} 文字</div></div>
+      <div class="analy"><div class="an-k">ディスクリプション長</div><div class="an-bar"><i style="width:${bar(d.meta.length,120)}%"></i></div><div class="an-v">${d.meta.length} 文字</div></div>
       <div class="analy"><div class="an-k">キーワード密度</div><div class="an-bar"><i style="width:${bar(d.dens,3)}%"></i></div><div class="an-v">${d.dens.toFixed(1)} %</div></div>
       <div class="analy"><div class="an-k">見出し構成</div><div class="an-bar"><i style="width:${d.h2||d.h3?100:0}%"></i></div><div class="an-v">H1:${d.title?1:0} H2:${d.h2} H3:${d.h3}</div></div>
       <div class="analy"><div class="an-k">画像SEO（ALT）</div><div class="an-bar"><i style="width:${d.hasImg&&d.altOk?100:0}%"></i></div><div class="an-v">${d.hasImg?(d.altOk?'ALT付き':'ALT不足'):'画像なし'}</div></div>
       <div class="analy"><div class="an-k">内部リンク</div><div class="an-bar"><i style="width:${bar(d.intl,3)}%"></i></div><div class="an-v">${d.intl} 本</div></div>`;
     // チェックリスト + スコア
-    const results=CHK.map(([k,fn])=>({k,ok:!!fn(d)})); const pass=results.filter(r=>r.ok).length; const score=Math.round(pass/CHK.length*100);
+    const results=CHK.filter(c=>!(c[3]&&TK)).map(([k,fn,g])=>({k,g,ok:!!fn(d)})); const pass=results.filter(r=>r.ok).length; const score=Math.round(pass/CHK.length*100);
     const col=score>=80?'#16a34a':(score>=50?'#f5a623':'#e23b3b');
     const ring=$('#seoRing'); ring.style.setProperty('--v',score); ring.style.setProperty('--c',col); $('#ringN').innerHTML=score+'<small>/100</small>'; $('#ringN').style.color=col;
     $('#seoVerdict').textContent=(score>=80?'良好':score>=50?'まずまず':'要改善')+` ・ ${pass}/${CHK.length} 項目クリア`; $('#seoVerdict').style.color=col;
-    $('#chkList').innerHTML=results.map(r=>`<li class="${r.ok?'ok':''}"><span class="x">${r.ok?'✓':'✕'}</span> ${esc(r.k)}</li>`).join('');
+    const grp=(g,t)=>{ const rs=results.filter(r=>r.g===g); return `<li class="gh">${t} ${rs.filter(r=>r.ok).length}/${rs.length}</li>`+rs.map(r=>`<li class="${r.ok?'ok':''}"><span class="x">${r.ok?'✓':'✕'}</span> ${esc(r.k)}</li>`).join(''); };
+    $('#chkList').innerHTML=grp('seo','検索（SEO）')+grp('geo','AI検索（GEO）');
   }
   ['f_title','f_seotitle','f_meta','f_slug','f_kw','f_cover','f_coveralt','f_canon','f_ogimg','f_excerpt'].forEach(x=>{ const el=$('#'+x); if(el) el.addEventListener('input',upd); });
   $('#f_cover').addEventListener('input',()=>setPrev($('#f_cover').value.trim()));
   if($('#f_consult')) $('#f_consult').addEventListener('change',upd);
   if($('#jld_article')) $('#jld_article').addEventListener('change',upd);
-  quill.on('text-change',upd); upd();
+  quill.on('text-change',(dl,old,src)=>{ if(src==='user') ED_DIRTY=true; upd(); }); upd();
+  ED_DIRTY=false; $('#main').addEventListener('input',edMarkDirty); $('#main').addEventListener('change',edMarkDirty);
   // ===== 保存 =====
   function collect(status){
     if($('#f_tag').value.trim()){ addTo(TAGS,$('#f_tag').value,renderChips); $('#f_tag').value=''; }
@@ -1198,18 +1255,18 @@ async function renderEditor(id,noPush){
     $('#msg').style.color='var(--muted)'; $('#msg').textContent='保存中…';
     const r=await api(id?'/api/posts/'+id:'/api/posts',{method:id?'PUT':'POST',body:JSON.stringify(body)});
     const dd=await r.json();
-    if(r.ok){ $('#msg').style.color='#1c7a47'; $('#msg').textContent='✓ 保存しました'; setTimeout(renderPosts,700); }
+    if(r.ok){ $('#msg').style.color='#1c7a47'; ED_DIRTY=false; $('#msg').textContent='✓ 保存しました'; setTimeout(renderPosts,700); }
     else {
       const links=(dd.links||[]).slice(0,3).map(l=>`${l.field}: ${l.href}（${l.reason}）`).join(' / ');
       $('#msg').style.color='#e23b3b'; $('#msg').textContent='失敗: '+(dd.error||'')+(links?' — '+links:'');
     }
   }
-  $('#back').onclick=renderPosts;
+  $('#back').onclick=()=>{ if(edLeaveOk()) renderPosts(); };
   $('#draft').onclick=()=>save('draft');
   $('#pub').onclick=()=>save('published');
   $('#sched').onclick=()=>save('scheduled');
   $('#dup').onclick=async()=>{ const body=collect('draft'); body.title=(body.title||'記事')+'（コピー）'; body.slug=''; const r=await api('/api/posts',{method:'POST',body:JSON.stringify(body)}); const dd=await r.json(); if(r.ok){ alert('複製しました（下書き）'); renderEditor(dd.item.id); } else alert('複製に失敗: '+(dd.error||'')); };
-  if(id) $('#del').onclick=async()=>{ if(!confirm('この記事を削除しますか？'))return; await api('/api/posts/'+id,{method:'DELETE'}); renderPosts(); };
+  if(id) $('#del').onclick=async()=>{ if(!confirm('この記事を削除しますか？'))return; await api('/api/posts/'+id,{method:'DELETE'}); ED_DIRTY=false; renderPosts(); };
   $('#prev').onclick=()=>{ const d=collect(statusVal); openModal(`<h3>プレビュー</h3><div style="max-height:70vh;overflow:auto"><div class="serp" style="margin-bottom:14px"><div class="serp-url">${PUB.host} › ${PUB.path.replace(/\//g,"")} › ${esc(d.slug||'slug')}</div><div class="serp-title">${esc(d.seo_title||d.title)}</div><div class="serp-desc">${esc(d.meta_description||d.excerpt)}</div></div>${d.cover_image?`<img src="${esc(d.cover_image)}" style="max-width:100%;border-radius:10px;margin-bottom:12px">`:''}<h2 style="color:var(--navy)">${esc(d.title)}</h2><div style="line-height:1.8">${d.body}</div></div><div class="modal-actions"><button class="btn" onclick="closeModal()">閉じる</button></div>`); };
 }
 
@@ -1235,7 +1292,7 @@ async function loadMail(){
   if(!M.fileCats.length) M.fileCats=['会社案内','候補者名簿','その他'];
   if(!M.tplCats.length) M.tplCats=['新規営業','その他'];
 }
-async function renderMailLib(back,tab,noPush){ SM_BACK=(back&&back!=='mail')?back:SM_BACK; if(tab) SM_TAB=tab; if(!noPush) setPath('/mail'); setActive('mail'); $('#main').innerHTML='<div class="h1">メール・資料</div><div class="crumb">読み込み中…</div>'; await loadMail(); paintSalesMail(); }
+async function renderMailLib(back,tab,noPush){ SM_BACK=(back&&back!=='mail')?back:SM_BACK; if(tab) SM_TAB=tab; if(!noPush) setPath('/mail'); setActive('mail'); $('#main').innerHTML='<div class="h1">メール・資料</div><div class="crumb st">読み込み中…</div>'; await loadMail(); paintSalesMail(); }
 async function reloadMail(){ await loadMail(); paintSalesMail(); }
 function smTab(t){ SM_TAB=t; paintSalesMail(); }
 function paintSalesMail(){
@@ -1777,7 +1834,7 @@ const AU_ENTITY={auth:'認証',inquiry:'問い合わせ',download:'資料請求'
 const AU_COLOR={delete:'#fde2e2;color:#b91c1c',send_failed:'#fde2e2;color:#b91c1c',login_denied:'#fde2e2;color:#b91c1c',send:'#e2f4ea;color:#1c7a47',create:'#e7eefb;color:#0b3d91',export:'#fdeccb;color:#9a5b00'};
 let AU={f:{from:'',to:'',actor:'',entity:'',action:'',q:''},items:[],total:0,actors:[],open:{}};
 async function renderAudit(){
-  if(!PERM.isAdmin){ $('#main').innerHTML='<div class="h1">監査ログ</div><div class="crumb">管理者のみアクセスできます。</div>'; return; }
+  if(!PERM.isAdmin){ $('#main').innerHTML='<div class="h1">監査ログ</div><div class="crumb st">管理者のみアクセスできます。</div>'; return; }
   const f=AU.f, opt=(o,v)=>Object.entries(o).filter(([k])=>!['inquiries','downloads','posts'].includes(k)).map(([k,l])=>`<option value="${k}" ${v===k?'selected':''}>${l}</option>`).join('');
   $('#main').innerHTML=`<div class="h1">監査ログ</div><div class="crumb">誰が・いつ・何をしたか（ログイン、編集・削除、メール送信、CSV出力など）を記録しています。記録は削除できません。</div>
     <div class="toolbar">
@@ -1891,8 +1948,8 @@ function sendTest() {
 }`;
 let PROFILES=[];
 async function renderUsers(){
-  if(!PERM.isAdmin){ $('#main').innerHTML='<div class="h1">ユーザー管理</div><div class="crumb">管理者のみアクセスできます。</div>'; return; }
-  $('#main').innerHTML='<div class="h1">ユーザー管理</div><div class="crumb">読み込み中…</div>';
+  if(!PERM.isAdmin){ $('#main').innerHTML='<div class="h1">ユーザー管理</div><div class="crumb st">管理者のみアクセスできます。</div>'; return; }
+  $('#main').innerHTML='<div class="h1">ユーザー管理</div><div class="crumb st">読み込み中…</div>';
   try{ PROFILES=(await(await api('/api/profiles')).json()).items||[]; }catch(e){PROFILES=[];}
   try{ PERM=await(await api('/api/perms')).json(); }catch(e){}
   const rolesEdit=['manager','staff','viewer'];
@@ -1982,8 +2039,8 @@ async function saveSetGas(){
 let IK={items:[],origin:'',scopes:[],tools:[]};
 const IK_SCOPE_DESC={read:'問い合わせ・資料請求・記事・テンプレートを読む',write:'記事の下書き作成/編集・テンプレート作成・問い合わせ状態の変更',publish:'記事の公開/非公開・公開サイト再生成（write を含む）',mail:'鍵の作成者の Gmail(GAS) からお客様へメール送信（送信履歴に記録）'};
 async function renderIntegrations(){
-  if(!PERM.isAdmin){ $('#main').innerHTML='<div class="h1">API・MCP連携</div><div class="crumb">管理者のみアクセスできます。</div>'; return; }
-  $('#main').innerHTML='<div class="h1">API・MCP連携</div><div class="crumb">読み込み中…</div>';
+  if(!PERM.isAdmin){ $('#main').innerHTML='<div class="h1">API・MCP連携</div><div class="crumb st">管理者のみアクセスできます。</div>'; return; }
+  $('#main').innerHTML='<div class="h1">API・MCP連携</div><div class="crumb st">読み込み中…</div>';
   try{ IK=await(await api('/api/api-keys')).json(); }catch(e){ IK={items:[],origin:location.origin,scopes:[],tools:[]}; }
   const live=IK.items.filter(k=>!k.revoked_at), dead=IK.items.filter(k=>k.revoked_at);
   const kcard=k=>`<div class="kcard ${k.revoked_at?'dead':''}">
