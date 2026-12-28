@@ -1051,7 +1051,7 @@ async function renderEditor(id,noPush){
       <div class="efg corp-only"><label>サブカテゴリ</label><input id="f_subcat" value="${esc(p.subcategory)}"></div>
     </div>
     <div class="jgrid">
-      <div class="efg"><label>著者</label><select id="f_author">${authOpts}</select></div>
+      <div class="efg corp-only"><label>著者</label><select id="f_author">${authOpts}</select></div>
       <div class="efg"><label>公開日時</label><input type="datetime-local" id="f_pub" value="${toLocalInput(p.published_at||p.created_at)}"></div>
     </div>
     <div class="jgrid">
@@ -1208,7 +1208,7 @@ async function renderEditor(id,noPush){
       faqN:FAQS.filter(f=>f.q||f.a).length, ctaN:CTAS.filter(c=>c.label||c.url).length, consult:$('#f_consult')&&$('#f_consult').checked, jldArticle:$('#jld_article')&&$('#jld_article').checked };
   }
   function upd(){ const d=analyze();
-    $('#sp_title').textContent=(d.seo||d.title)||'タイトル'; $('#sp_desc').textContent=d.meta||$('#f_excerpt').value||'検索結果に表示される説明文がここに表示されます。'; $('#sp_slug').textContent=d.slug||'slug';
+    $('#sp_title').textContent=((d.seo||d.title)||'タイトル')+(TK?'｜特定技能ノート':''); $('#sp_desc').textContent=d.meta||$('#f_excerpt').value||'検索結果に表示される説明文がここに表示されます。'; $('#sp_slug').textContent=d.slug||'slug';
     $('#cSeo').textContent=(d.seo.length)+' / 60'; $('#cMeta').textContent=(d.meta.length)+' / 120';
     // 分析
     const bar=(v,max)=>Math.min(100,Math.round(v/max*100));
