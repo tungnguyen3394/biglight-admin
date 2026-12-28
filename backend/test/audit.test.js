@@ -108,6 +108,15 @@ async function call(p, opt) {
   const A = await cookieFor(ADMIN), S = await cookieFor(STAFF), S2 = await cookieFor(STAFF2);
 
   console.log('\nTrang quản trị: CSP + Quill tự lưu');
+  await ok('2026-12-28 biểu tượng logo BIGLIGHT: favicon · icon 192/512 · apple-touch · manifest (không cần đăng nhập) + trang khai đủ thẻ + khối chặn bôi chữ máy cảm ứng', async () => {
+    for (const [u, ct] of [['/favicon.ico', /icon/], ['/icon-192.png', /png/], ['/icon-512.png', /png/], ['/apple-touch-icon.png', /png/], ['/logo-mark.png', /png/], ['/manifest.webmanifest', /json/]]) {
+      const r = await fetch(BASE + u); assert.strictEqual(r.status, 200, u); assert.ok(ct.test(r.headers.get('content-type') || ''), u + ' content-type');
+    }
+    const m = await (await fetch(BASE + '/manifest.webmanifest')).json(); assert.ok(m.icons.some(i => i.sizes === '512x512') && m.start_url === '/');
+    const h = await (await fetch(BASE + '/')).text();
+    for (const s of ['rel="icon" href="/favicon.ico"', 'rel="apple-touch-icon"', 'rel="manifest"', '(hover: none) and (pointer: coarse)', '/logo-mark.png']) assert.ok(h.includes(s), s);
+    assert.ok(!/border-left:\s*[2-9]px[^;]*;[^}]*}/.test(h.replace(/#qeditor \.ncallout\{[^}]*}/, '')), 'viền trái màu');
+  });
   await ok('/ có Content-Security-Policy (frame-ancestors none, object-src none) và không còn x-powered-by', async () => {
     const r = await call('/');
     const csp = r.headers.get('content-security-policy') || '';
