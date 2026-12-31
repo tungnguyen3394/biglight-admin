@@ -992,8 +992,9 @@ const jsLine=x=>`${esc(x.nationality)}出身の${x.n}名が、${x.pref?esc(x.pre
 const jsKind=x=>`<span class="pill ${x.kind==='内定'?'scheduled':'published'}">${x.kind==='内定'?'内定':'入社'}</span>`;
 async function renderJisseki(refresh){
   $('#main').innerHTML=`<div class="h1">受入れ実績</div><div class="crumb">CRM から 自動で 作られます。入社＝雇用管理 の 入社日、内定＝応募者管理 で 選考状況 が「採用」に なった日。サイトに 出すのは 日付・国籍・分野・都道府県・人数 だけです（氏名・会社名は 出ません）。</div>
-    <div class="toolbar"><button class="btn" id="jsre">${IC.reload} CRM から 読み直す</button><span id="jsinfo" class="sub" style="align-self:center"></span></div><div id="body"><div class="empty">読み込み中…</div></div>`;
+    <div class="toolbar"><button class="btn" id="jsre">${IC.reload} CRM から 読み直す</button><button class="btn" id="jsrs">リサーチの数字</button><span id="jsinfo" class="sub" style="align-self:center"></span></div><div id="body"><div class="empty">読み込み中…</div></div>`;
   $('#jsre').onclick=()=>renderJisseki(true);
+  $('#jsrs').onclick=()=>renderResearch(false);
   let d={items:[],error:''}; try{ d=await(await api('/api/tokutei/feed'+(refresh?'?refresh=1':''))).json(); }catch(e){ d.error='読み込みに失敗しました'; }
   const items=d.items||[], shown=items.filter(x=>!x.hidden).length;
   $('#jsinfo').textContent=`${items.length} 件（サイトに表示 ${Math.min(shown,60)} 件・最新 60 件まで）`;
@@ -1003,6 +1004,27 @@ async function renderJisseki(refresh){
     <td class="nowrap">${jsTog(x,edit)}</td></tr>`).join('')}</tbody></table></div>
     <div class="mcards">${items.map(x=>`<div class="mcard" style="${x.hidden?'opacity:.5':''}"><div class="mbody"><div class="mtop"><b style="white-space:normal;line-height:1.5">${jsLine(x)}</b></div><div class="mfoot"><span>${jsKind(x)} ${esc(x.date)}</span><span>${jsTog(x,edit)}</span></div></div></div>`).join('')}</div>`:'<div class="tablewrap"><div class="empty">まだ データが ありません（CRM で 入社日 が 入るか、応募者 が「採用」に なると 出ます）。</div></div>');
   document.querySelectorAll('input[data-jsid]').forEach(c=>c.onchange=async()=>{ const r=await api('/api/tokutei/feed/'+c.dataset.jsid,{method:'PUT',body:JSON.stringify({hidden:!c.checked})}); if(!r.ok){ alert('変更に失敗しました'); c.checked=!c.checked; return; } renderJisseki(false); });
+}
+/* 2026-12-31 BIGLIGHT リサーチ: いまの数字（CRM）と サイトに 公開中の 数字 を 並べる。「公開」を 押した ときだけ サイトが 変わる。 */
+async function renderResearch(refresh){
+  $('#main').innerHTML=`<div class="h1">BIGLIGHT リサーチ</div>
+    <div class="toolbar"><button class="btn" id="rsback">受入れ実績</button><button class="btn" id="rsre">${IC.reload} CRM から 読み直す</button><span id="rsinfo" class="sub" style="align-self:center"></span></div><div id="body"><div class="empty">読み込み中…</div></div>`;
+  $('#rsback').onclick=()=>renderJisseki(false); $('#rsre').onclick=()=>renderResearch(true);
+  let d={}; try{ d=await(await api('/api/tokutei/research'+(refresh?'?refresh=1':''))).json(); }catch(e){ d={error:'読み込みに失敗しました'}; }
+  const c=d.current, p=d.published, edit=can('posts','edit');
+  $('#rsinfo').textContent=p?`公開中: ${String(d.published_at||'').slice(0,10)} の 数字${d.published_by?'（'+d.published_by+'）':''}`:'まだ 公開していません';
+  const v=(o,f)=>{ try{ const x=f(o); return (x===undefined||x===null||x==='')?'—':x; }catch(e){ return '—'; } };
+  const R=[['集計日',o=>o.asOf],['支援中の方',o=>o.active.workers+' 名'],['受入れ企業',o=>o.active.companies+' 社'],['うち 特定技能2号',o=>o.active.ssw2+' 名'],
+    ['在留申請（許可済み）',o=>o.shinsa.n+' 件'],['申請から許可まで（中央値）',o=>o.shinsa.median+' 日'],['半数が収まる範囲',o=>o.shinsa.p25+'〜'+o.shinsa.p75+' 日'],['審査中（集計に 含まない）',o=>o.shinsa.pending+' 件']];
+  const G=[['分野',o=>o.active.field,'名'],['都道府県',o=>o.active.pref,'名'],['国籍',o=>o.active.nat,'名'],['年齢',o=>o.active.age,'名'],['在籍期間',o=>o.active.tenure,'名'],['在留申請の日数',o=>o.shinsa.bucket,'件']];
+  const list=(o,f,u)=>o?v(o,x=>f(x).map(r=>esc(r[0])+' '+r[1]+u).join('、')):'—';
+  const row=(k,a,b)=>`<tr><td class="nowrap">${esc(k)}</td><td>${a}</td><td style="${a!==b&&a!=='—'?'font-weight:700':''}">${b}</td></tr>`;
+  $('#body').innerHTML=(d.error?`<div class="panel" style="margin-bottom:12px;color:#b3261e">${esc(d.error)}</div>`:'')+
+    `<div class="tablewrap"><table><thead><tr><th class="nowrap">項目</th><th>公開中</th><th>いま（CRM）</th></tr></thead><tbody>${
+      R.map(([k,f])=>row(k,p?esc(String(v(p,f))):'—',c?esc(String(v(c,f))):'—')).join('')+G.map(([k,f,u])=>row(k,list(p,f,u),list(c,f,u))).join('')}</tbody></table></div>
+    ${edit?`<div class="toolbar" style="margin-top:14px"><button class="btn navy" id="rspub" ${c?'':'disabled'}>いまの数字で 公開する</button>${p?'<button class="btn" id="rsstop">公開を 止める</button>':''}<a class="btn" href="https://tokutei.biglight.jp/research/" target="_blank" rel="noopener">サイトで 見る</a></div>`:''}`;
+  const pb=$('#rspub'); if(pb) pb.onclick=async()=>{ if(!confirm('いまの数字を tokutei.biglight.jp に 公開します。よろしいですか？')) return; pb.disabled=true; const r=await api('/api/tokutei/research/publish',{method:'POST'}); if(!r.ok){ const j=await r.json().catch(()=>({})); alert(j.error||'公開に失敗しました'); } renderResearch(false); };
+  const sb=$('#rsstop'); if(sb) sb.onclick=async()=>{ if(!confirm('リサーチの ページを サイトから 外します。よろしいですか？')) return; const r=await api('/api/tokutei/research/publish',{method:'DELETE'}); if(!r.ok) alert('変更に失敗しました'); renderResearch(false); };
 }
 function renderCatMgr(){
   $('#catmgr').innerHTML=`<div class="catmgr">
