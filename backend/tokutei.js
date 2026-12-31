@@ -58,7 +58,7 @@ module.exports = function mountTokutei(app, d) {
   function cleanResearch(j) {
     if (!j || typeof j !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(String(j.asOf || ''))) return null;
     const A = j.active, X = j.shinsa;
-    const active = A && num(A.workers) ? { workers: num(A.workers), companies: num(A.companies), ssw2: num(A.ssw2), field: rows(A.field, 3), pref: rows(A.pref, 2), nat: rows(A.nat, 2), age: rows(A.age, 2), tenure: rows(A.tenure, 2), perCo: rows(A.perCo, 2) } : null;
+    const active = A && num(A.workers) ? { workers: num(A.workers), companies: num(A.companies), ssw2: num(A.ssw2), field: rows(A.field, 3), pref: rows(A.pref, 2), nat: rows(A.nat, 2), age: rows(A.age, 2), tenure: rows(A.tenure, 2), perCo: rows(A.perCo, 2), gender: rows(A.gender, 2), marital: rows(A.marital, 2) } : null;
     const shinsa = X && num(X.n) ? { n: num(X.n), from: ym(X.from), to: ym(X.to), pending: num(X.pending), median: num(X.median), p25: num(X.p25), p75: num(X.p75), bucket: rows(X.bucket, 2), kind: rows(X.kind, 5), method: rows(X.method, 3) } : null;
     // 退職理由（うち est 件は 担当者の 見立てを 割り振った 推定）。無ければ 項目ごと 無い
     const Q = j.quit, yr = (v) => (/^\d{4}$/.test(String(v || '')) ? String(v) : '');
