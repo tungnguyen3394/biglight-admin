@@ -58,8 +58,8 @@ module.exports = function mountTokutei(app, d) {
   function cleanResearch(j) {
     if (!j || typeof j !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(String(j.asOf || ''))) return null;
     const A = j.active, X = j.shinsa;
-    const active = A && num(A.workers) ? { workers: num(A.workers), companies: num(A.companies), ssw2: num(A.ssw2), field: rows(A.field, 3), pref: rows(A.pref, 2), nat: rows(A.nat, 2), age: rows(A.age, 2), tenure: rows(A.tenure, 2), perCo: rows(A.perCo, 2), gender: rows(A.gender, 2), marital: rows(A.marital, 2) } : null;
-    const shinsa = X && num(X.n) ? { n: num(X.n), from: ym(X.from), to: ym(X.to), pending: num(X.pending), median: num(X.median), p25: num(X.p25), p75: num(X.p75), bucket: rows(X.bucket, 2), kind: rows(X.kind, 5), method: rows(X.method, 3) } : null;
+    const active = A && num(A.workers) ? { workers: num(A.workers), companies: num(A.companies), ssw2: num(A.ssw2), field: rows(A.field, 3), pref: rows(A.pref, 2), nat: rows(A.nat, 2), age: rows(A.age, 2), ageJoin: rows(A.ageJoin, 2), tenure: rows(A.tenure, 2), perCo: rows(A.perCo, 2), gender: rows(A.gender, 2), marital: rows(A.marital, 2) } : null;
+    const shinsa = X && num(X.n) ? { n: num(X.n), from: ym(X.from), to: ym(X.to), pending: num(X.pending), median: num(X.median), p25: num(X.p25), p75: num(X.p75), bucket: rows(X.bucket, 2), target: rows(X.target, 2), kind: rows(X.kind, 5), method: rows(X.method, 3) } : null;
     // 退職理由（うち est 件は 担当者の 見立てを 割り振った 推定）。無ければ 項目ごと 無い
     const Q = j.quit, yr = (v) => (/^\d{4}$/.test(String(v || '')) ? String(v) : '');
     const quit = Q && num(Q.n) >= 30 ? { n: num(Q.n), est: Math.min(num(Q.est), num(Q.n)), from: yr(Q.from), to: yr(Q.to), reason: rows(Q.reason, 2) } : null;
@@ -81,16 +81,24 @@ module.exports = function mountTokutei(app, d) {
     return RS;
   }
   const publishedResearch = async () => { const v = ((await pool.query("SELECT val FROM app_meta WHERE key='tokutei_research_published'")).rows[0] || {}).val; const o = typeof v === 'string' ? JSON.parse(v) : v; return o && o.data ? { data: cleanResearch(o.data), at: o.at || '', by: o.by || '' } : { data: null, at: '', by: '' }; };
+  const researchHistory = async () => { const v = ((await pool.query("SELECT val FROM app_meta WHERE key='tokutei_research_history'")).rows[0] || {}).val; const o = typeof v === 'string' ? JSON.parse(v) : v;
+    return (o && Array.isArray(o.items) ? o.items : []).filter(x => x && /^\d{4}-Q[1-4]$/.test(String(x.q || ''))).map(x => ({ q: String(x.q), asOf: /^\d{4}-\d{2}-\d{2}$/.test(String(x.asOf || '')) ? String(x.asOf) : '', workers: num(x.workers), companies: num(x.companies), ssw2: num(x.ssw2), shinsaN: num(x.shinsaN), median: num(x.median), p25: num(x.p25), p75: num(x.p75) })); };
   async function publishResearch(by) {
     const c = await crmResearch(true);
     if (!c.data || c.error) return { error: c.error || 'データが ありません' };
     await pool.query("INSERT INTO app_meta(key,val) VALUES('tokutei_research_published',$1) ON CONFLICT(key) DO UPDATE SET val=$1", [JSON.stringify({ data: c.data, at: new Date().toISOString(), by })]);
+    /* 四半期ごとの 推移（2026-12-31）: 公開する たびに、その 四半期の 行を 入れ替える（同じ 四半期に 何度 公開しても 1 行）。
+       残すのは 主な 数字だけ。サイトでは 2 四半期 たまってから「これまでの推移」として 出す。 */
+    const d = c.data, q = d.asOf.slice(0, 4) + '-Q' + (Math.floor((Number(d.asOf.slice(5, 7)) - 1) / 3) + 1);
+    const row = { q, asOf: d.asOf, workers: d.active.workers, companies: d.active.companies, ssw2: d.active.ssw2, shinsaN: d.shinsa.n, median: d.shinsa.median, p25: d.shinsa.p25, p75: d.shinsa.p75 };
+    const hist = (await researchHistory()).filter(x => x.q !== q).concat([row]).sort((a, b) => (a.q < b.q ? -1 : 1)).slice(-40);
+    await pool.query("INSERT INTO app_meta(key,val) VALUES('tokutei_research_history',$1) ON CONFLICT(key) DO UPDATE SET val=$1", [JSON.stringify({ items: hist })]);
     require('./tokuteiRebuild').schedule('リサーチ 公開', 60000);
     return { data: c.data };
   }
   app.get('/api/tokutei/research', requireAuth, async (req, res) => {
     const c = await crmResearch(req.query.refresh === '1'), p = await publishedResearch();
-    res.json({ current: c.data, error: c.error, published: p.data, published_at: p.at, published_by: p.by });
+    res.json({ current: c.data, error: c.error, published: p.data, published_at: p.at, published_by: p.by, history: await researchHistory() });
   });
   app.post('/api/tokutei/research/publish', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
     const u = (req.session && req.session.user) || {};
@@ -127,7 +135,7 @@ module.exports = function mountTokutei(app, d) {
   app.get('/api/public/tokutei/research', async (req, res) => {
     const p = await publishedResearch();
     res.set('Cache-Control', 'no-store');
-    res.json({ data: p.data, published_at: p.at ? String(p.at).slice(0, 10) : '' });
+    res.json({ data: p.data, published_at: p.at ? String(p.at).slice(0, 10) : '', history: p.data ? await researchHistory() : [] });
   });
   const PUB_COLS = 'slug,title,category,excerpt,body,cover_image,cover_alt,meta_description,seo_title,published_at,updated_at,author,tags,faq,og_image,robots_index,lazy_load';
   const arr = (v) => { try { const j = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(j) ? j : []; } catch (e) { return []; } };
