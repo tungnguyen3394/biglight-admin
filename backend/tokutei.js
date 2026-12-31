@@ -60,7 +60,10 @@ module.exports = function mountTokutei(app, d) {
     const A = j.active, X = j.shinsa;
     const active = A && num(A.workers) ? { workers: num(A.workers), companies: num(A.companies), ssw2: num(A.ssw2), field: rows(A.field, 3), pref: rows(A.pref, 2), nat: rows(A.nat, 2), age: rows(A.age, 2), tenure: rows(A.tenure, 2), perCo: rows(A.perCo, 2) } : null;
     const shinsa = X && num(X.n) ? { n: num(X.n), from: ym(X.from), to: ym(X.to), pending: num(X.pending), median: num(X.median), p25: num(X.p25), p75: num(X.p75), bucket: rows(X.bucket, 2), kind: rows(X.kind, 5), method: rows(X.method, 3) } : null;
-    return active && shinsa ? { asOf: String(j.asOf), active, shinsa } : null;
+    // 退職理由（うち est 件は 担当者の 見立てを 割り振った 推定）。無ければ 項目ごと 無い
+    const Q = j.quit, yr = (v) => (/^\d{4}$/.test(String(v || '')) ? String(v) : '');
+    const quit = Q && num(Q.n) >= 30 ? { n: num(Q.n), est: Math.min(num(Q.est), num(Q.n)), from: yr(Q.from), to: yr(Q.to), reason: rows(Q.reason, 2) } : null;
+    return active && shinsa ? Object.assign({ asOf: String(j.asOf), active, shinsa }, quit ? { quit } : {}) : null;
   }
   async function crmResearch(force) {
     if (!force && RS.data && Date.now() - RS.at < 10 * 60 * 1000) return RS;
@@ -78,18 +81,34 @@ module.exports = function mountTokutei(app, d) {
     return RS;
   }
   const publishedResearch = async () => { const v = ((await pool.query("SELECT val FROM app_meta WHERE key='tokutei_research_published'")).rows[0] || {}).val; const o = typeof v === 'string' ? JSON.parse(v) : v; return o && o.data ? { data: cleanResearch(o.data), at: o.at || '', by: o.by || '' } : { data: null, at: '', by: '' }; };
+  async function publishResearch(by) {
+    const c = await crmResearch(true);
+    if (!c.data || c.error) return { error: c.error || 'データが ありません' };
+    await pool.query("INSERT INTO app_meta(key,val) VALUES('tokutei_research_published',$1) ON CONFLICT(key) DO UPDATE SET val=$1", [JSON.stringify({ data: c.data, at: new Date().toISOString(), by })]);
+    require('./tokuteiRebuild').schedule('リサーチ 公開', 60000);
+    return { data: c.data };
+  }
   app.get('/api/tokutei/research', requireAuth, async (req, res) => {
     const c = await crmResearch(req.query.refresh === '1'), p = await publishedResearch();
     res.json({ current: c.data, error: c.error, published: p.data, published_at: p.at, published_by: p.by });
   });
   app.post('/api/tokutei/research/publish', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
-    const c = await crmResearch(true);
-    if (!c.data || c.error) return res.status(409).json({ error: c.error || 'データが ありません' });
-    const u = (req.session && req.session.user) || {}; const by = String(u.name || u.email || '').slice(0, 80);
-    await pool.query("INSERT INTO app_meta(key,val) VALUES('tokutei_research_published',$1) ON CONFLICT(key) DO UPDATE SET val=$1", [JSON.stringify({ data: c.data, at: new Date().toISOString(), by })]);
-    audit(req, 'update', 'tokutei_research', c.data.asOf, 'リサーチの数字を公開（支援中 ' + c.data.active.workers + ' 名・在留申請 ' + c.data.shinsa.n + ' 件）');
-    res.json({ ok: true, published: c.data });
-    require('./tokuteiRebuild').schedule('リサーチ 公開', 60000);
+    const u = (req.session && req.session.user) || {};
+    const r = await publishResearch(String(u.name || u.email || '').slice(0, 80));
+    if (r.error) return res.status(409).json({ error: r.error });
+    audit(req, 'update', 'tokutei_research', r.data.asOf, 'リサーチの数字を公開（支援中 ' + r.data.active.workers + ' 名・在留申請 ' + r.data.shinsa.n + ' 件）');
+    res.json({ ok: true, published: r.data });
+  });
+  /* サーバー自身（127.0.0.1）から、CRM との 鍵 付き だけ。CEO の 指示で 管理画面を 開かずに 公開する とき 用（2026-12-31） */
+  app.post('/internal/tokutei/research/publish', async (req, res) => {
+    const ip = String((req.socket && req.socket.remoteAddress) || '');
+    if (req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) return res.status(404).json({ error: 'not found' });
+    const k = String(process.env.CRM_LIBRARY_KEY || ''), h = String(req.headers['x-library-key'] || '');
+    if (k.length < 32 || h.length !== k.length || !require('crypto').timingSafeEqual(Buffer.from(h), Buffer.from(k))) return res.status(401).json({ error: 'unauthorized' });
+    const r = await publishResearch(String((req.body && req.body.by) || 'server').slice(0, 80));
+    if (r.error) return res.status(409).json({ error: r.error });
+    audit(req, 'update', 'tokutei_research', r.data.asOf, 'リサーチの数字を公開（サーバーから・' + String((req.body && req.body.by) || '') + '）', null, { email: 'system', name: 'system' });
+    res.json({ ok: true, asOf: r.data.asOf, workers: r.data.active.workers, shinsa: r.data.shinsa.n, quit: r.data.quit ? [r.data.quit.n, r.data.quit.est] : null });
   });
   app.delete('/api/tokutei/research/publish', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
     await pool.query("DELETE FROM app_meta WHERE key='tokutei_research_published'");
