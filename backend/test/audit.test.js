@@ -710,6 +710,25 @@ async function call(p, opt) {
     const pub = (await call('/api/public/tokutei/feed')).json.items; assert.deepStrictEqual(pub.map(x => x.id), ['bbbbbbbbbbbbbbbb']);
     assert.ok(!JSON.stringify(pub).includes('漏れて'));
     assert.strictEqual((await call('/api/tokutei/feed/zz', { method: 'PUT', cookie: A, body: { hidden: true } })).status, 400);
+    // 2026-12-31 BIGLIGHT リサーチ: 「公開」を 押すまで 公開 API は 空。押した ときの 数字で 止まる。余計な 項目は 写さない。
+    crm2.removeAllListeners('request');
+    let RSW = 218;
+    crm2.on('request', (q, w) => { w.setHeader('Content-Type', 'application/json');
+      if (q.url !== '/public/tokutei-research' || q.headers['x-library-key'] !== 'k'.repeat(40)) { w.statusCode = 401; return w.end('{}'); }
+      w.end(JSON.stringify({ data: { asOf: '2026-12-31', secret: '漏れてはいけない', active: { workers: RSW, companies: 50, ssw2: 13, name: '漏れてはいけない', field: [['工業製品製造業', 93, 26, '漏れてはいけない']], pref: [['愛知県', 72]], nat: [['ベトナム', 191]], age: [['25〜29歳', 105]], tenure: [['1〜2年', 61]], perCo: [['1名', 18]] },
+        shinsa: { n: 82, from: '2026-06', to: '2026-12', pending: 40, median: 52, p25: 40, p75: 67, bucket: [['30日以内', 6]], kind: [['在留期間更新', 43, 51, 42, 63]], method: [['オンライン申請', 32, 49]] } } })); });
+    assert.strictEqual((await call('/api/tokutei/research')).status, 401);
+    assert.strictEqual((await call('/api/public/tokutei/research')).json.data, null);
+    const r1 = await call('/api/tokutei/research', { cookie: A }); assert.strictEqual(r1.status, 200, r1.text);
+    assert.strictEqual(r1.json.current.active.workers, 218); assert.strictEqual(r1.json.published, null); assert.ok(!r1.text.includes('漏れて'));
+    assert.strictEqual((await call('/api/tokutei/research/publish', { method: 'POST' })).status, 401);
+    assert.strictEqual((await call('/api/tokutei/research/publish', { method: 'POST', cookie: A })).status, 200);
+    RSW = 300;   // CRM の 数字が 変わっても、公開中の 数字は 変わらない
+    const r2 = await call('/api/tokutei/research?refresh=1', { cookie: A }); assert.strictEqual(r2.json.current.active.workers, 300); assert.strictEqual(r2.json.published.active.workers, 218);
+    const pb = (await call('/api/public/tokutei/research')); assert.strictEqual(pb.json.data.active.workers, 218); assert.strictEqual(pb.json.data.shinsa.median, 52); assert.ok(!pb.text.includes('漏れて'));
+    assert.deepStrictEqual(pb.json.data.active.field, [['工業製品製造業', 93, 26]]);
+    assert.strictEqual((await call('/api/tokutei/research/publish', { method: 'DELETE', cookie: A })).status, 200);
+    assert.strictEqual((await call('/api/public/tokutei/research')).json.data, null);
     crm2.close();
     srv.kill(); await new Promise(r => srv.on('exit', r)); await startServer();
   });
