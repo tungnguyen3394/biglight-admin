@@ -716,7 +716,8 @@ async function call(p, opt) {
     crm2.on('request', (q, w) => { w.setHeader('Content-Type', 'application/json');
       if (q.url !== '/public/tokutei-research' || q.headers['x-library-key'] !== 'k'.repeat(40)) { w.statusCode = 401; return w.end('{}'); }
       w.end(JSON.stringify({ data: { asOf: '2026-12-31', secret: '漏れてはいけない', active: { workers: RSW, companies: 50, ssw2: 13, name: '漏れてはいけない', field: [['工業製品製造業', 93, 26, '漏れてはいけない']], pref: [['愛知県', 72]], nat: [['ベトナム', 191]], age: [['25〜29歳', 105]], tenure: [['1〜2年', 61]], perCo: [['1名', 18]] },
-        shinsa: { n: 82, from: '2026-06', to: '2026-12', pending: 40, median: 52, p25: 40, p75: 67, bucket: [['30日以内', 6]], kind: [['在留期間更新', 43, 51, 42, 63]], method: [['オンライン申請', 32, 49]] } } })); });
+        shinsa: { n: 82, from: '2026-06', to: '2026-12', pending: 40, median: 52, p25: 40, p75: 67, bucket: [['30日以内', 6]], kind: [['在留期間更新', 43, 51, 42, 63]], method: [['オンライン申請', 32, 49]] },
+        quit: { n: 259, est: 259, from: '2022', to: '2026', who: '漏れてはいけない', reason: [['人間関係', 151], ['帰国（本人の希望）', 59], ['賃金・収入', 49]] } } })); });
     assert.strictEqual((await call('/api/tokutei/research')).status, 401);
     assert.strictEqual((await call('/api/public/tokutei/research')).json.data, null);
     const r1 = await call('/api/tokutei/research', { cookie: A }); assert.strictEqual(r1.status, 200, r1.text);
@@ -727,6 +728,12 @@ async function call(p, opt) {
     const r2 = await call('/api/tokutei/research?refresh=1', { cookie: A }); assert.strictEqual(r2.json.current.active.workers, 300); assert.strictEqual(r2.json.published.active.workers, 218);
     const pb = (await call('/api/public/tokutei/research')); assert.strictEqual(pb.json.data.active.workers, 218); assert.strictEqual(pb.json.data.shinsa.median, 52); assert.ok(!pb.text.includes('漏れて'));
     assert.deepStrictEqual(pb.json.data.active.field, [['工業製品製造業', 93, 26]]);
+    assert.deepStrictEqual(pb.json.data.quit, { n: 259, est: 259, from: '2022', to: '2026', reason: [['人間関係', 151], ['帰国（本人の希望）', 59], ['賃金・収入', 49]] });
+    // サーバー自身からの 公開: 鍵なし 401・外から（X-Forwarded-For）404・正しい鍵で 公開される
+    assert.strictEqual((await call('/internal/tokutei/research/publish', { method: 'POST' })).status, 401);
+    assert.strictEqual((await call('/internal/tokutei/research/publish', { method: 'POST', headers: { 'X-Library-Key': 'k'.repeat(40), 'X-Forwarded-For': '203.0.113.9' } })).status, 404);
+    const ip = await call('/internal/tokutei/research/publish', { method: 'POST', headers: { 'X-Library-Key': 'k'.repeat(40) }, body: { by: 'test' } });
+    assert.strictEqual(ip.status, 200, ip.text); assert.strictEqual((await call('/api/public/tokutei/research')).json.data.active.workers, 300);
     assert.strictEqual((await call('/api/tokutei/research/publish', { method: 'DELETE', cookie: A })).status, 200);
     assert.strictEqual((await call('/api/public/tokutei/research')).json.data, null);
     crm2.close();
