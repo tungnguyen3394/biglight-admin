@@ -733,7 +733,10 @@ async function call(p, opt) {
     // サーバー自身からの 公開: 鍵なし 401・外から（X-Forwarded-For）404・正しい鍵で 公開される
     assert.strictEqual((await call('/internal/tokutei/research/publish', { method: 'POST' })).status, 401);
     assert.strictEqual((await call('/internal/tokutei/research/publish', { method: 'POST', headers: { 'X-Library-Key': 'k'.repeat(40), 'X-Forwarded-For': '203.0.113.9' } })).status, 404);
+    // 四半期ごとの 推移: 同じ 四半期に 2 回 公開しても 1 行（あとの 数字）
+    const h1 = (await call('/api/public/tokutei/research')).json.history; assert.strictEqual(h1.length, 1); assert.strictEqual(h1[0].q, '2026-Q4'); assert.strictEqual(h1[0].workers, 218); assert.strictEqual(h1[0].median, 52);
     const ip = await call('/internal/tokutei/research/publish', { method: 'POST', headers: { 'X-Library-Key': 'k'.repeat(40) }, body: { by: 'test' } });
+    const h2 = (await call('/api/public/tokutei/research')).json.history; assert.strictEqual(h2.length, 1); assert.strictEqual(h2[0].workers, 300);
     assert.strictEqual(ip.status, 200, ip.text); assert.strictEqual((await call('/api/public/tokutei/research')).json.data.active.workers, 300);
     assert.strictEqual((await call('/api/tokutei/research/publish', { method: 'DELETE', cookie: A })).status, 200);
     assert.strictEqual((await call('/api/public/tokutei/research')).json.data, null);
