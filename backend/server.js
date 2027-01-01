@@ -10,6 +10,8 @@ const multer = require('multer');
 const crypto = require('crypto');
 const news = require('./news');
 const tkRebuild = require('./tokuteiRebuild');
+// 2027-01-01: biglight.jp お知らせ — /news/ の HTML を 書き終えたら 公開サイト（deploy-new.yml）を 起動。鍵が 無ければ 従来どおり schedule 任せ
+const corpRegen = why => news.regenerate(pool).then(n => { tkRebuild.corp.schedule(why); return n; });
 const { normalizePostLinks, findBrokenPostLinks } = require('./postLinks');
 const mountMcp = require('./mcp');
 const { cleanHtml, safeUrl, safeUrlList } = require('./sanitize');
@@ -1307,7 +1309,7 @@ app.post('/api/posts', requireAuth, requirePerm('posts', 'create'), async (req, 
       `INSERT INTO posts(${PCOLS.join(',')},site,updated_at) VALUES(${PCOLS.map((_, i) => '$' + (i + 1)).join(',')},$${PCOLS.length + 1},now()) RETURNING *`, [...vals, ps.site]);
     audit(req, 'create', 'post', r.rows[0].id, '記事を作成: ' + r.rows[0].title, { slug: r.rows[0].slug, status: r.rows[0].status, site: ps.site });
     res.json({ item: r.rows[0] });
-    if (ps.site === 'corp') news.regenerate(pool).catch(() => {});
+    if (ps.site === 'corp') corpRegen('お知らせ 作成 id ' + r.rows[0].id).catch(() => {});
     if (ps.site === 'tokutei' && r.rows[0].status === 'published') tkRebuild.schedule('記事作成 id ' + r.rows[0].id);
   } catch (e) { serverErr(res, e, 'POST /api/posts'); }
 });
@@ -1346,7 +1348,7 @@ app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req,
     if (old.site === 'corp' || ps.site === 'corp') {
       if (old.site === 'corp' && (old.slug !== slug || ps.site !== 'corp')) news.removeSlug(old.slug);
       if (ps.site === 'corp' && r.rows[0].status !== 'published') news.removeSlug(slug);
-      news.regenerate(pool).catch(() => {});
+      corpRegen('お知らせ 編集 id ' + old.id).catch(() => {});
     }
     if ((old.site === 'tokutei' && old.status === 'published') || (ps.site === 'tokutei' && r.rows[0].status === 'published')) tkRebuild.schedule('記事編集 id ' + old.id);
   } catch (e) { serverErr(res, e, 'PUT /api/posts'); }
@@ -1357,7 +1359,7 @@ app.delete('/api/posts/:id', requireAuth, requirePerm('posts', 'del'), async (re
   await pool.query('DELETE FROM posts WHERE id=$1', [req.params.id]);
   if (c.rows[0]) audit(req, 'delete', 'post', req.params.id, '記事を削除: ' + c.rows[0].title, c.rows[0]);
   res.json({ ok: true });
-  if (c.rows[0].site === 'corp') { news.removeSlug(c.rows[0].slug); news.regenerate(pool).catch(() => {}); }
+  if (c.rows[0].site === 'corp') { news.removeSlug(c.rows[0].slug); corpRegen('お知らせ 削除 id ' + req.params.id).catch(() => {}); }
   if (c.rows[0].site === 'tokutei' && c.rows[0].status === 'published') tkRebuild.schedule('記事削除 id ' + req.params.id);
 });
 // 2026-12-24: 特定技能ノート を いま 再生成（GitHub Actions deploy-tokutei.yml を 起動。2〜3 分で 反映）
@@ -1374,7 +1376,14 @@ app.post('/api/tokutei/rebuild', requireAuth, requirePerm('posts', 'edit'), asyn
   } catch (e) { if (/^github_/.test(e.code || '')) return res.status(502).json({ error: '再生成の 起動に 失敗: ' + e.message }); serverErr(res, e); }
 });
 app.post('/api/news/regenerate', requireAuth, requirePerm('posts', 'edit'), async (req, res) => {
-  try { const n = await news.regenerate(pool); audit(req, 'regenerate', 'post', null, '公開サイトを再生成（' + n + '記事）'); res.json({ ok: true, count: n }); }
+  try {
+    const n = await news.regenerate(pool);
+    // 2027-01-01: 一覧・トップに 出すには 公開サイトの 組み立て（GitHub Actions）も 要る。鍵が あれば いま 起動（2〜3 分で 反映）
+    let site = 'not_configured';
+    if (tkRebuild.corp.configured()) { try { await tkRebuild.corp.dispatch('手動: ' + ((req.session.user && req.session.user.email) || 'api')); site = 'started'; } catch (e) { console.error('corp rebuild:', e.message); site = 'failed'; } }
+    audit(req, 'regenerate', 'post', null, '公開サイトを再生成（' + n + '記事）');
+    res.json({ ok: true, count: n, site });
+  }
   catch (e) { serverErr(res, e); }
 });
 
@@ -1539,7 +1548,7 @@ const PORT = process.env.PORT || 3000;
 async function publishDue() {
   try {
     const r = await pool.query("UPDATE posts SET status='published' WHERE status='scheduled' AND published_at<=now() RETURNING id");
-    if (r.rowCount) { console.log('auto-published ' + r.rowCount + ' scheduled post(s)'); news.regenerate(pool).catch(() => {}); tkRebuild.schedule('予約投稿の 自動公開', 5000); }
+    if (r.rowCount) { console.log('auto-published ' + r.rowCount + ' scheduled post(s)'); corpRegen('予約投稿の 自動公開').catch(() => {}); tkRebuild.schedule('予約投稿の 自動公開', 5000); }
   } catch (e) { console.error('publishDue:', e.message); }
 }
 init()

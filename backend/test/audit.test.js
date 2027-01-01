@@ -630,6 +630,8 @@ async function call(p, opt) {
     assert.strictEqual(new Date(z.json.item.published_at).toISOString(), '2026-10-14T03:00:00.000Z');
     const rb = await call('/api/tokutei/rebuild', { method: 'POST', cookie: A });
     assert.strictEqual(rb.status, 503); // 鍵 未設定 → 503（GitHub は 呼ばない）
+    const rg = await call('/api/news/regenerate', { method: 'POST', cookie: A });
+    assert.strictEqual(rg.status, 200, rg.text); assert.strictEqual(rg.json.site, 'not_configured'); // corp: 鍵 未設定 → HTML だけ 書く（GitHub は 呼ばない）
     await call('/api/posts/' + id, { method: 'DELETE', cookie: A });
   });
   await ok('流入元: パスと ホスト名だけ 保存・形が 違う値は 捨てる・概況に 30 日の 集計', async () => {
