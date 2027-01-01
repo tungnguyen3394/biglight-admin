@@ -137,6 +137,19 @@ module.exports = function mountTokutei(app, d) {
     res.set('Cache-Control', 'no-store');
     res.json({ data: p.data, published_at: p.at ? String(p.at).slice(0, 10) : '', history: p.data ? await researchHistory() : [] });
   });
+  /* 2027-01-01 biglight.jp（お知らせ）用: 公開サイトの 組み立て（redesign/fetch-news.cjs）が、HTML から 読めない 項目を ここから 足す。
+     SEOタイトル・Noindex・画像の Alt・固定。本文は 返さない（本文は これまで どおり）。 */
+  app.get('/api/public/corp/posts', async (req, res) => {
+    const r = await pool.query("SELECT slug,title,seo_title,meta_description,cover_image,cover_alt,robots_index,pinned,published_at,updated_at FROM posts WHERE site='corp' AND status='published' AND (published_at IS NULL OR published_at <= now()) ORDER BY published_at DESC NULLS LAST, created_at DESC LIMIT 500");
+    res.set('Cache-Control', 'no-store');
+    res.json({ items: r.rows });
+  });
+  /* 公開中の 記事の 古い URL → いまの URL（両サイト）。公開サイトの 組み立てが 301 に する。 */
+  app.get('/api/public/redirects', async (req, res) => {
+    const r = await pool.query("SELECT d.site, d.old_slug, p.site AS to_site, p.slug AS to_slug FROM post_redirects d JOIN posts p ON p.id=d.post_id WHERE p.status='published' AND (p.published_at IS NULL OR p.published_at <= now()) AND NOT (d.site=p.site AND d.old_slug=p.slug) ORDER BY d.created_at LIMIT 2000");
+    res.set('Cache-Control', 'no-store');
+    res.json({ items: r.rows.filter(x => /^[a-z0-9-]+$/.test(x.old_slug) && /^[a-z0-9-]+$/.test(x.to_slug)).map(x => ({ site: x.site, from: x.old_slug, to_site: x.to_site, to: x.to_slug })) });
+  });
   const PUB_COLS = 'slug,title,category,excerpt,body,cover_image,cover_alt,meta_description,seo_title,published_at,updated_at,author,tags,faq,og_image,robots_index,lazy_load';
   const arr = (v) => { try { const j = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(j) ? j : []; } catch (e) { return []; } };
   app.get('/api/public/tokutei/posts', async (req, res) => {

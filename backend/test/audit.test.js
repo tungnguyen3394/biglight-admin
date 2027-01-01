@@ -191,7 +191,7 @@ async function call(p, opt) {
     '<div class="nembed"><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" allowfullscreen></iframe></div><div class="ncallout">注意</div>';
   let pid = null;
   await ok('staff tạo bài chứa <script>/onerror/javascript:/iframe lạ → lưu bản ĐÃ LỌC, giữ phần hợp lệ', async () => {
-    const r = await call('/api/posts', { method: 'POST', cookie: S, body: { site: 'corp', title: 'テスト記事', slug: 'test-xss', body: EVIL, status: 'published' } });
+    const r = await call('/api/posts', { method: 'POST', cookie: S, body: { site: 'corp', excerpt: '説明', title: 'テスト記事', slug: 'test-xss', body: EVIL, status: 'published' } });
     assert.strictEqual(r.status, 200, r.text); pid = r.json.item.id;
     const b = (await pool.query('SELECT body FROM posts WHERE id=$1', [pid])).rows[0].body;
     assert.ok(!/<script|onerror|onclick|javascript:|evil\.example/i.test(b), b);
@@ -582,7 +582,7 @@ async function call(p, opt) {
     assert.strictEqual((await call('/api/config')).json.site, 'corp');
   });
   await ok('掲載先: 特定技能ノート の 記事は biglight.jp/news/ に 出ない・一覧は 掲載先で 絞れる', async () => {
-    const c = await call('/api/posts', { method: 'POST', cookie: A, body: { site: 'tokutei', title: '特定技能ノートのテスト記事', slug: 'tk-test-post', status: 'published', body: '<h2>見出し</h2><p>本文 <a href="/articles/x/">内部</a></p>', category: 'seido', faq: [{ q: '質問', a: '答え' }] } });
+    const c = await call('/api/posts', { method: 'POST', cookie: A, body: { site: 'tokutei', excerpt: '説明', title: '特定技能ノートのテスト記事', slug: 'tk-test-post', status: 'published', body: '<h2>見出し</h2><p>本文 <a href="/articles/x/">内部</a></p>', category: 'seido', faq: [{ q: '質問', a: '答え' }] } });
     assert.strictEqual(c.status, 200, c.text); assert.strictEqual(c.json.item.site, 'tokutei'); assert.strictEqual(c.json.item.category, 'seido'); TKID = c.json.item.id; TKSLUG = c.json.item.slug;
     const tl = (await call('/api/posts?site=tokutei', { cookie: A })).json.items; assert.ok(tl.some(x => x.id === TKID) && tl.every(x => x.site === 'tokutei'));
     const cl = (await call('/api/posts?site=corp', { cookie: A })).json.items; assert.ok(!cl.some(x => x.id === TKID)); assert.ok(cl.every(x => x.site === 'corp'));
@@ -601,7 +601,7 @@ async function call(p, opt) {
     const a4 = await mk({ slug: 'site-rule-bad', site: 'corp', category: 'magazine' }); assert.strictEqual(a4.status, 400); assert.ok(/特定技能ノート/.test(a4.json.error));
     assert.strictEqual((await mk({ slug: 'site-rule-x', site: 'other' })).status, 400);
     // 編集で 掲載先を 変える: tokutei → corp で /news/ に 出る、戻すと 消える
-    const pub = await call('/api/posts/' + a3.json.item.id, { method: 'PUT', cookie: A, body: { site: 'corp', category: 'news', status: 'published' } });
+    const pub = await call('/api/posts/' + a3.json.item.id, { method: 'PUT', cookie: A, body: { site: 'corp', category: 'news', status: 'published', excerpt: '説明' } });
     assert.strictEqual(pub.status, 200, pub.text); assert.strictEqual(pub.json.item.site, 'corp'); await sleep(600);
     assert.ok(fs.existsSync(path.join(SITE, 'news', 'site-rule-none', 'index.html')));
     const back = await call('/api/posts/' + a3.json.item.id, { method: 'PUT', cookie: A, body: { site: 'tokutei' } });
@@ -619,7 +619,7 @@ async function call(p, opt) {
     assert.ok(!(await call('/api/public/tokutei/posts')).json.items.some(x => x.slug === TKSLUG));
   });
   await ok('公開日時: 時差なし（管理画面）は 日本時間・保存を 繰り返しても ずれない・+09:00/Z は そのまま', async () => {
-    const c = await call('/api/posts', { method: 'POST', cookie: A, body: { site: 'tokutei', title: 'JST テスト', slug: 'tk-jst', status: 'published', body: '<p>x</p>', category: 'seido', published_at: '2026-10-13T09:00' } });
+    const c = await call('/api/posts', { method: 'POST', cookie: A, body: { site: 'tokutei', excerpt: '説明', title: 'JST テスト', slug: 'tk-jst', status: 'published', body: '<p>x</p>', category: 'seido', published_at: '2026-10-13T09:00' } });
     assert.strictEqual(c.status, 200, c.text); const id = c.json.item.id;
     assert.strictEqual(new Date(c.json.item.published_at).toISOString(), '2026-10-13T00:00:00.000Z');
     for (let i = 0; i < 2; i++) { // 画面と 同じ: 表示（JST）→ +09:00 を 付けて 送り直す
@@ -633,6 +633,53 @@ async function call(p, opt) {
     const rg = await call('/api/news/regenerate', { method: 'POST', cookie: A });
     assert.strictEqual(rg.status, 200, rg.text); assert.strictEqual(rg.json.site, 'not_configured'); // corp: 鍵 未設定 → HTML だけ 書く（GitHub は 呼ばない）
     await call('/api/posts/' + id, { method: 'DELETE', cookie: A });
+  });
+  await ok('公開の 関門（2027-01-01）: 未記入メモ・説明なし は 公開できない／下書きは 保存できる／公開中の 編集は 止めない／スラッグ 重複は エラー', async () => {
+    const mk = (b) => call('/api/posts', { method: 'POST', cookie: A, body: Object.assign({ site: 'tokutei', title: '関門テスト', body: '<p>本文</p>', category: 'seido' }, b) });
+    let r = await mk({ slug: 'gate-a', status: 'published' }); assert.strictEqual(r.status, 400); assert.ok(r.json.gate && /メタディスクリプション/.test(r.json.error), r.text);
+    r = await mk({ slug: 'gate-a', status: 'published', excerpt: '説明', body: '<p>【事例: 担当者が記入】</p>' }); assert.strictEqual(r.status, 400); assert.ok(/未記入/.test(r.json.error), r.text);
+    r = await mk({ slug: 'gate-a', status: 'scheduled', published_at: '2099-01-01T09:00', excerpt: '説明', faq: [{ q: '質問', a: '【担当者が確認】出典' }] }); assert.strictEqual(r.status, 400, r.text);
+    r = await mk({ slug: 'gate-a', status: 'draft', body: '<p>【事例: 担当者が記入】</p>' }); assert.strictEqual(r.status, 200, r.text); const id = r.json.item.id;
+    r = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { status: 'published', excerpt: '説明' } }); assert.strictEqual(r.status, 400, r.text);
+    r = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { status: 'published', excerpt: '説明', body: '<p>本文</p>' } }); assert.strictEqual(r.status, 200, r.text);
+    // 公開中の 記事: 未記入メモが 入って いても 編集は 通る（いま 公開中の 記事の 誤字修正を 止めない）
+    r = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { body: '<p>本文 【担当者が確認】</p>' } }); assert.strictEqual(r.status, 200, r.text);
+    r = await mk({ slug: 'gate-a', status: 'draft' }); assert.strictEqual(r.status, 400); assert.ok(/スラッグ/.test(r.json.error), r.text);
+    const o = await mk({ slug: 'gate-b', status: 'draft' }); assert.strictEqual(o.status, 200, o.text);
+    r = await call('/api/posts/' + o.json.item.id, { method: 'PUT', cookie: A, body: { slug: 'gate-a' } }); assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual((await pool.query('SELECT slug FROM posts WHERE id=$1', [o.json.item.id])).rows[0].slug, 'gate-b');
+    for (const x of [id, o.json.item.id]) await call('/api/posts/' + x, { method: 'DELETE', cookie: A });
+  });
+  await ok('更新日（2027-01-01）: 保存だけ では 変わらない・中身を 変えると 進む・「更新日時」を 手で 変えれば その 日時', async () => {
+    const c = await call('/api/posts', { method: 'POST', cookie: A, body: { site: 'tokutei', title: '更新日テスト', slug: 'upd-a', status: 'published', excerpt: '説明', body: '<p>本文</p>', category: 'seido', faq: [{ q: '質問', a: '答え' }] } });
+    assert.strictEqual(c.status, 200, c.text); const id = c.json.item.id;
+    await pool.query("UPDATE posts SET updated_at='2026-06-01T00:00:00Z' WHERE id=$1", [id]);
+    const U = async (b) => { const r = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: b }); assert.strictEqual(r.status, 200, r.text); return new Date(r.json.item.updated_at).toISOString(); };
+    assert.strictEqual(await U({ title: '更新日テスト', body: '<p>本文</p>', excerpt: '説明', faq: [{ a: '答え', q: '質問' }], tags: ['a'], seo_title: 'x', updated_at: '2026-06-01T09:00:00+09:00' }), '2026-06-01T00:00:00.000Z');
+    assert.strictEqual(await U({ updated_at: '2026-07-02T09:00:00+09:00' }), '2026-07-02T00:00:00.000Z');
+    assert.ok((await U({ body: '<p>本文を 直した</p>', updated_at: '2026-07-02T09:00:00+09:00' })) > '2026-12-31');
+    await call('/api/posts/' + id, { method: 'DELETE', cookie: A });
+  });
+  await ok('古い URL（2027-01-01）: 公開中の スラッグ・掲載先を 変えると /api/public/redirects に 出る・下書きの 変更は 出ない・戻すと 消える・corp の 公開 API', async () => {
+    const mk = (b) => call('/api/posts', { method: 'POST', cookie: A, body: Object.assign({ site: 'tokutei', title: '転送テスト', body: '<p>本文</p>', excerpt: '説明', category: 'seido' }, b) });
+    const red = async () => (await call('/api/public/redirects')).json.items;
+    const d = await mk({ slug: 'mv-draft', status: 'draft' }); await call('/api/posts/' + d.json.item.id, { method: 'PUT', cookie: A, body: { slug: 'mv-draft-2' } });
+    assert.deepStrictEqual(await red(), []);
+    const c = await mk({ slug: 'mv-old', status: 'published' }); const id = c.json.item.id;
+    let r = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { slug: 'mv-new' } }); assert.strictEqual(r.status, 200, r.text);
+    assert.deepStrictEqual(await red(), [{ site: 'tokutei', from: 'mv-old', to_site: 'tokutei', to: 'mv-new' }]);
+    r = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { slug: 'mv-newer' } });
+    assert.deepStrictEqual((await red()).map(x => x.from + '>' + x.to).sort(), ['mv-new>mv-newer', 'mv-old>mv-newer']);
+    r = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { slug: 'mv-old' } });   // 元に 戻す → mv-old の 行は 消える
+    assert.deepStrictEqual((await red()).map(x => x.from + '>' + x.to).sort(), ['mv-new>mv-old', 'mv-newer>mv-old']);
+    r = await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { site: 'corp', category: 'news', seo_title: 'SEO の 題', cover_alt: '画像の 説明', robots_index: false, pinned: true } }); assert.strictEqual(r.status, 200, r.text);
+    assert.ok((await red()).some(x => x.site === 'tokutei' && x.from === 'mv-old' && x.to_site === 'corp' && x.to === 'mv-old'));
+    const cp = (await call('/api/public/corp/posts')).json.items.find(x => x.slug === 'mv-old');
+    assert.ok(cp && cp.seo_title === 'SEO の 題' && cp.cover_alt === '画像の 説明' && cp.robots_index === false && cp.pinned === true && !('body' in cp) && !('id' in cp), JSON.stringify(cp));
+    await call('/api/posts/' + id, { method: 'PUT', cookie: A, body: { status: 'draft' } });      // 下書きに 戻す → 転送先が 無い → 出さない
+    assert.deepStrictEqual(await red(), []); assert.ok(!(await call('/api/public/corp/posts')).json.items.some(x => x.slug === 'mv-old'));
+    for (const x of [id, d.json.item.id]) await call('/api/posts/' + x, { method: 'DELETE', cookie: A });
+    assert.strictEqual(Number((await pool.query('SELECT count(*) FROM post_redirects WHERE post_id=$1', [id])).rows[0].count), 0);
   });
   await ok('流入元: パスと ホスト名だけ 保存・形が 違う値は 捨てる・概況に 30 日の 集計', async () => {
     const r = await inq('192.0.2.77', { email: 'src1@example.com', message: '特定技能の受入れを検討しています', ft: FT,

@@ -382,6 +382,7 @@
   .chk2 li.gh{grid-column:1/-1;color:#334155;font-weight:700;margin-top:8px}
   .chk2 li.gh:first-child{margin-top:0}
   .tk .corp-only{display:none}
+  .noeff{display:none}
   .catscroll .chipcat{white-space:nowrap;flex-shrink:0}
   @media(min-width:821px){
     .main{padding:18px 28px}
@@ -1037,7 +1038,7 @@ function renderCatMgr(){
 }
 let quill=null;
 // 記事エディタ: 保存していない 変更 が ある まま 離れない（タブを 閉じる・メニュー・一覧へ）
-let ED_DIRTY=false;
+let ED_SCORE=100, ED_DIRTY=false;
 function edOpen(){ return !!document.getElementById('qeditor'); }
 function edMarkDirty(e){ if(edOpen()&&e&&e.target&&e.target.closest&&e.target.closest('.epanel')) ED_DIRTY=true; }
 function edLeaveOk(){ if(!(ED_DIRTY&&edOpen())) return true; if(!confirm('保存していない 変更 が あります。このまま 離れますか？')) return false; ED_DIRTY=false; return true; }
@@ -1071,10 +1072,10 @@ async function renderEditor(id,noPush){
     <div class="efg"><label>スラッグ（URL）</label><div style="display:flex;gap:8px"><input id="f_slug" value="${esc(p.slug)}" placeholder="article-url"><button class="btn" id="autoslug" title="タイトルから生成">${IC.magic}</button></div></div>
     <div class="jgrid">
       <div class="efg"><label>カテゴリ</label><div style="display:flex;gap:8px"><select id="f_cat">${catOpts}</select><button class="btn" id="catbtn2"${TK?' style="display:none"':''}>管理</button></div></div>
-      <div class="efg corp-only"><label>サブカテゴリ</label><input id="f_subcat" value="${esc(p.subcategory)}"></div>
+      <div class="efg noeff"><label>サブカテゴリ</label><input id="f_subcat" value="${esc(p.subcategory)}"></div>
     </div>
     <div class="jgrid">
-      <div class="efg corp-only"><label>著者</label><select id="f_author">${authOpts}</select></div>
+      <div class="efg noeff"><label>著者</label><select id="f_author">${authOpts}</select></div>
       <div class="efg"><label>公開日時</label><input type="datetime-local" id="f_pub" value="${toLocalInput(p.published_at||p.created_at)}"></div>
     </div>
     <div class="jgrid">
@@ -1085,24 +1086,24 @@ async function renderEditor(id,noPush){
       <button data-st="draft" class="${statusVal==='draft'?'on':''}">下書き</button>
       <button data-st="published" class="${statusVal==='published'?'on':''}">公開</button>
       <button data-st="scheduled" class="${statusVal==='scheduled'?'on':''}">予約</button></div></div>
-    <div class="efg corp-only"><label>表示オプション</label><div style="display:flex;gap:22px;flex-wrap:wrap">${tg('f_pinned','固定（Pinned）',p.pinned)}${tg('f_featured','注目（Featured）',p.featured)}</div></div>`;
+    <div class="efg corp-only"><label>表示オプション</label><div style="display:flex;gap:22px;flex-wrap:wrap">${tg('f_pinned','固定（Pinned）',p.pinned)}<span class="noeff">${tg('f_featured','注目（Featured）',p.featured)}</span></div></div>`;
   const seo=`
     <div class="efg"><label>SEOタイトル <span class="cnt" id="cSeo">0 / 60</span></label><input id="f_seotitle" value="${esc(p.seo_title)}" placeholder="検索結果に表示されるタイトル"></div>
     <div class="efg"><label>メタディスクリプション <span class="cnt" id="cMeta">0 / 120</span></label><textarea id="f_meta" placeholder="検索結果に表示される説明文（70〜120文字）">${esc(p.meta_description)}</textarea></div>
     <div class="efg"><label>フォーカスキーワード</label><input id="f_kw" value="${esc(p.focus_keyword)}" placeholder="例）特定技能 介護"></div>
     <div class="efg"><label>サブキーワード</label><input id="f_subkw" value="${esc(p.sub_keyword)}"></div>
     <div class="efg"><label>関連キーワード <span class="hint">（Enter で追加）</span></label><div class="tagwrap" id="relkwWrap"><span id="relkwChips"></span><input id="f_relkw" placeholder="Enter で追加"></div></div>
-    <div class="efg corp-only"><label>Canonical URL</label><input id="f_canon" value="${esc(p.canonical_url)}" placeholder="空欄=自動"></div>
+    <div class="efg noeff"><label>Canonical URL</label><input id="f_canon" value="${esc(p.canonical_url)}" placeholder="空欄=自動"></div>
     <div class="jgrid">
       <div class="efg"><label>Robots（インデックス）</label><div class="seg" id="segIdx"><button data-v="1" class="${robotsIdx?'on':''}">Index</button><button data-v="0" class="${!robotsIdx?'on':''}">Noindex</button></div></div>
-      <div class="efg corp-only"><label>Robots（フォロー）</label><div class="seg" id="segFol"><button data-v="1" class="${robotsFol?'on':''}">Follow</button><button data-v="0" class="${!robotsFol?'on':''}">Nofollow</button></div></div>
+      <div class="efg noeff"><label>Robots（フォロー）</label><div class="seg" id="segFol"><button data-v="1" class="${robotsFol?'on':''}">Follow</button><button data-v="0" class="${!robotsFol?'on':''}">Nofollow</button></div></div>
     </div>
     <div class="efg" style="margin-bottom:0"><label>リアルタイム分析</label><div id="analyBox"></div></div>`;
   const cover=`
     <div class="efg"><label>画像URL</label><input id="f_cover" value="${esc(p.cover_image)}" placeholder="https://…"></div>
     <div style="display:flex;gap:10px;margin-bottom:14px"><label class="upbtn" style="display:inline-flex;align-items:center;gap:7px">${IC.upload}<span id="upbtntext">アップロード</span><input type="file" id="f_file" accept="image/jpeg,image/png,image/webp" hidden></label><img class="upprev" id="upprev" alt=""></div>
     <div class="efg"><label>Alt テキスト <span style="color:#e23b3b">*</span></label><input id="f_coveralt" value="${esc(p.cover_alt)}" placeholder="画像の説明（SEO必須）"></div>
-    <div class="jgrid corp-only"><div class="efg"><label>キャプション</label><input id="f_covercap" value="${esc(p.cover_caption)}"></div><div class="efg"><label>画像タイトル</label><input id="f_covertitle" value="${esc(p.cover_title)}"></div></div>
+    <div class="jgrid noeff"><div class="efg"><label>キャプション</label><input id="f_covercap" value="${esc(p.cover_caption)}"></div><div class="efg"><label>画像タイトル</label><input id="f_covertitle" value="${esc(p.cover_title)}"></div></div>
     <div>${tg('f_lazy','遅延読み込み（Lazy Load）',p.lazy_load!==false)}</div>`;
   const og=`<div class="efg"><label>OG タイトル</label><input id="f_ogtitle" value="${esc(p.og_title)}" placeholder="空欄=タイトルを使用"></div>
     <div class="efg"><label>OG ディスクリプション</label><textarea id="f_ogdesc" placeholder="空欄=メタ説明を使用">${esc(p.og_description)}</textarea></div>
@@ -1125,13 +1126,13 @@ async function renderEditor(id,noPush){
     ${epanel(IC.doc,'基本情報','',basic,true)}
     ${epanel(IC.search,'SEO設定','RankMath',seo,true)}
     ${epanel(IC.image,'アイキャッチ画像','',cover,true)}
-    ${epanel(IC.link,'Open Graph / SNS','',og,false,'corp-only')}
+    ${epanel(IC.link,'Open Graph / SNS','',og,false,'noeff')}
     ${epanel(IC.align,'抜粋（Summary）','',`<div class="efg" style="margin-bottom:0"><label>抜粋 <span class="hint">（一覧・SNSに表示・1〜2文）</span></label><textarea id="f_excerpt" style="min-height:80px">${esc(p.excerpt)}</textarea></div>`,false)}
     ${epanel(IC.file,'本文エディター','Rich Text',bodyPanel,true)}
     ${epanel(IC.help,'FAQ','Schema自動',`<div id="faqList"></div><button class="addrow" id="faqAdd">＋ FAQを追加</button>`,false)}
-    ${epanel(IC.link,'関連コンテンツ','',related,false,'corp-only')}
-    ${epanel(IC.mega,'CTA ブロック','',`<div id="ctaList"></div><button class="addrow" id="ctaAdd">＋ CTAを追加</button>`,false,'corp-only')}
-    ${epanel(IC.puzzle,'構造化データ（JSON-LD）','自動生成',jld,false,'corp-only')}
+    ${epanel(IC.link,'関連コンテンツ','',related,false,'noeff')}
+    ${epanel(IC.mega,'CTA ブロック','',`<div id="ctaList"></div><button class="addrow" id="ctaAdd">＋ CTAを追加</button>`,false,'noeff')}
+    ${epanel(IC.puzzle,'構造化データ（JSON-LD）','自動生成',jld,false,'noeff')}
     ${epanel(IC.eye,'Google プレビュー','',`<div class="serp"><div class="serp-url"><span id="sp_host">${PUB.host} › ${PUB.path.replace(/\//g,"")}</span> › <span id="sp_slug">slug</span></div><div class="serp-title" id="sp_title">タイトル</div><div class="serp-desc" id="sp_desc"></div></div>`,true)}
     ${epanel(IC.shield,'SEOスコア / チェックリスト','',`<div class="scorecard"><div class="ring" id="seoRing"><b id="ringN">0<small>/100</small></b></div><div style="flex:1;min-width:260px"><div id="seoVerdict" style="font-weight:800;margin-bottom:4px"></div><ul class="chk2" id="chkList" style="margin:0;padding:0"></ul></div></div>`,true)}
     <div class="estatusbar">
@@ -1196,7 +1197,7 @@ async function renderEditor(id,noPush){
   // ===== 分析 + チェックリスト + スコア =====
   // [項目, 判定, グループ, corp だけ]。特定技能ノート では CTA・構造化データ は サイト側が 自動で 付ける ので 数えない。
   const CHK=[
-    ['SEOタイトル 30〜60字',d=>{ const t=(d.seo||d.title); return t.length>=30&&t.length<=60; },'seo'],
+    ['タイトル（サイト名 込み）30〜60字',d=>d.pt.length>=30&&d.pt.length<=60,'seo'],
     ['メタディスクリプション 70〜120字',d=>d.meta.length>=70&&d.meta.length<=120,'seo'],
     ['URL（スラッグ）英小文字・数字・ハイフン',d=>/^[a-z0-9\-]{3,}$/.test(d.slug),'seo'],
     ['フォーカスキーワード',d=>!!d.kw,'seo'],
@@ -1207,46 +1208,46 @@ async function renderEditor(id,noPush){
     ['内部リンク 2本以上',d=>d.intl>=2,'seo'],
     ['アイキャッチ画像',d=>!!d.cover,'seo'],
     ['画像ALT',d=>d.hasImg&&d.altOk,'seo'],
-    ['CTA',d=>d.ctaN>0||d.consult,'seo',true],
-    ['構造化データ',d=>d.jldArticle,'seo',true],
     ['冒頭に 結論（最初の 200字）',d=>d.lead,'geo'],
     ['出典リンク（go.jp など 公的機関）',d=>d.gov>0,'geo'],
     ['年月つきの 数字（例: 2027年4月）',d=>d.dated,'geo'],
     ['表 または 箇条書き',d=>d.struct>0,'geo'],
     ['質問形の 見出し（？で 終わる H2/H3）',d=>d.qh>0,'geo'],
     ['FAQ 3問以上',d=>d.faqN>=3,'geo'],
-    ['FAQ の 答えが 40字以上',d=>d.faqN>0&&d.faqShort===0,'geo']
+    ['FAQ の 答えが 40字以上',d=>d.faqN>0&&d.faqShort===0,'geo'],
+    ['未記入の メモ（【担当者が記入】など）なし',d=>d.notes===0,'geo']
   ];
   function analyze(){
     const bd=quill?quill.root.innerHTML:''; const tmp=document.createElement('div'); tmp.innerHTML=bd; const text=(tmp.textContent||'').replace(/\s+/g,'');
     const imgs=[...tmp.querySelectorAll('img')]; const raw=(tmp.textContent||''); const own=/^https?:\/\/([a-z0-9-]+\.)?biglight\.jp(\/|$)/i;
     const links=[...tmp.querySelectorAll('a[href]')].map(x=>x.getAttribute('href')||''); const kwParts=$('#f_kw').value.trim().toLowerCase().split(/[\s　,、]+/).filter(Boolean); const ttl=($('#f_seotitle').value.trim()||$('#f_title').value.trim()).toLowerCase();
-    const kw=$('#f_kw').value.trim().toLowerCase();
+    const kw=$('#f_kw').value.trim().toLowerCase(); const NOTE=/【[^】]*(?:担当者|記入|要確認)[^】]*】/; const fq=FAQS.filter(f=>(f.q||f.a)&&!NOTE.test(String(f.q||'')+String(f.a||'')));
+    const st0=$('#f_seotitle').value.trim(), tt0=$('#f_title').value.trim(); const pt=TK?((st0||tt0)+'｜特定技能ノート'):(st0?(/BIGLIGHT/.test(st0)?st0:st0+'｜BIGLIGHT株式会社'):(tt0+'｜BIGLIGHT株式会社'));
     const dens= kw&&text? ((text.toLowerCase().split(kw).length-1)*kw.length/text.length*100):0;
-    return { title:$('#f_title').value.trim(), seo:$('#f_seotitle').value.trim(), meta:$('#f_meta').value.trim(), slug:$('#f_slug').value.trim(), kw:kw, canon:$('#f_canon').value.trim(), cover:$('#f_cover').value.trim(), ogimg:$('#f_ogimg').value.trim(),
+    return { pt:pt, notes:(NOTE.test(raw)?1:0)+FAQS.filter(f=>NOTE.test(String(f.q||'')+String(f.a||''))).length+(NOTE.test(tt0+st0+$('#f_meta').value+$('#f_excerpt').value)?1:0), title:$('#f_title').value.trim(), seo:$('#f_seotitle').value.trim(), meta:$('#f_meta').value.trim(), slug:$('#f_slug').value.trim(), kw:kw, canon:$('#f_canon').value.trim(), cover:$('#f_cover').value.trim(), ogimg:$('#f_ogimg').value.trim(),
       h2:(bd.match(/<h2/gi)||[]).length, h3:(bd.match(/<h3/gi)||[]).length, intl:links.filter(u=>/^\/(?!\/)/.test(u)||own.test(u)).length, extl:links.filter(u=>/^https?:/i.test(u)&&!own.test(u)).length,
       gov:links.filter(u=>/^https?:\/\/[^\/]*\.(go|lg)\.jp(\/|$)/i.test(u)).length, lead:/結論/.test(text.slice(0,200)), dated:/20\d\d年\s*\d{1,2}月/.test(raw), struct:tmp.querySelectorAll('table,ul,ol').length,
-      qh:[...tmp.querySelectorAll('h2,h3')].filter(x=>/[？?]\s*$/.test(x.textContent||'')).length, kwInTitle:kwParts.length>0&&kwParts.every(k=>ttl.indexOf(k)>=0), faqShort:FAQS.filter(f=>(f.q||f.a)&&String(f.a||'').replace(/\s+/g,'').length<40).length,
+      qh:[...tmp.querySelectorAll('h2,h3')].filter(x=>/[？?]\s*$/.test(x.textContent||'')).length, kwInTitle:kwParts.length>0&&kwParts.every(k=>ttl.indexOf(k)>=0), faqShort:fq.filter(f=>String(f.a||'').replace(/\s+/g,'').length<40).length,
       hasImg:!!($('#f_cover').value.trim())||imgs.length>0, altOk:(!$('#f_cover').value.trim()||!!$('#f_coveralt').value.trim())&&imgs.every(i=>i.getAttribute('alt')), textLen:text.length, dens:dens,
-      faqN:FAQS.filter(f=>f.q||f.a).length, ctaN:CTAS.filter(c=>c.label||c.url).length, consult:$('#f_consult')&&$('#f_consult').checked, jldArticle:$('#jld_article')&&$('#jld_article').checked };
+      faqN:fq.length, ctaN:CTAS.filter(c=>c.label||c.url).length, consult:$('#f_consult')&&$('#f_consult').checked, jldArticle:$('#jld_article')&&$('#jld_article').checked };
   }
   function upd(){ const d=analyze();
-    $('#sp_title').textContent=((d.seo||d.title)||'タイトル')+(TK?'｜特定技能ノート':''); $('#sp_desc').textContent=d.meta||$('#f_excerpt').value||'検索結果に表示される説明文がここに表示されます。'; $('#sp_slug').textContent=d.slug||'slug';
-    $('#cSeo').textContent=(d.seo.length)+' / 60'; $('#cMeta').textContent=(d.meta.length)+' / 120';
+    $('#sp_title').textContent=(d.seo||d.title)?d.pt:'タイトル'; $('#sp_desc').textContent=d.meta||$('#f_excerpt').value||'検索結果に表示される説明文がここに表示されます。'; $('#sp_slug').textContent=d.slug||'slug';
+    $('#cSeo').textContent=(d.pt.length)+' / 60'; $('#cMeta').textContent=(d.meta.length)+' / 120';
     // 分析
     const bar=(v,max)=>Math.min(100,Math.round(v/max*100));
     $('#analyBox').innerHTML=`
-      <div class="analy"><div class="an-k">タイトル長</div><div class="an-bar"><i style="width:${bar(d.seo.length||d.title.length,60)}%"></i></div><div class="an-v">${d.seo.length||d.title.length} 文字</div></div>
+      <div class="analy"><div class="an-k">タイトル長</div><div class="an-bar"><i style="width:${bar(d.pt.length,60)}%"></i></div><div class="an-v">${d.pt.length} 文字</div></div>
       <div class="analy"><div class="an-k">ディスクリプション長</div><div class="an-bar"><i style="width:${bar(d.meta.length,120)}%"></i></div><div class="an-v">${d.meta.length} 文字</div></div>
       <div class="analy"><div class="an-k">キーワード密度</div><div class="an-bar"><i style="width:${bar(d.dens,3)}%"></i></div><div class="an-v">${d.dens.toFixed(1)} %</div></div>
       <div class="analy"><div class="an-k">見出し構成</div><div class="an-bar"><i style="width:${d.h2||d.h3?100:0}%"></i></div><div class="an-v">H1:${d.title?1:0} H2:${d.h2} H3:${d.h3}</div></div>
       <div class="analy"><div class="an-k">画像SEO（ALT）</div><div class="an-bar"><i style="width:${d.hasImg&&d.altOk?100:0}%"></i></div><div class="an-v">${d.hasImg?(d.altOk?'ALT付き':'ALT不足'):'画像なし'}</div></div>
       <div class="analy"><div class="an-k">内部リンク</div><div class="an-bar"><i style="width:${bar(d.intl,3)}%"></i></div><div class="an-v">${d.intl} 本</div></div>`;
     // チェックリスト + スコア
-    const results=CHK.filter(c=>!(c[3]&&TK)).map(([k,fn,g])=>({k,g,ok:!!fn(d)})); const pass=results.filter(r=>r.ok).length; const score=Math.round(pass/CHK.length*100);
+    const results=CHK.map(([k,fn,g])=>({k,g,ok:!!fn(d)})); const pass=results.filter(r=>r.ok).length; const score=Math.round(pass/results.length*100); ED_SCORE=score;
     const col=score>=80?'#16a34a':(score>=50?'#f5a623':'#e23b3b');
     const ring=$('#seoRing'); ring.style.setProperty('--v',score); ring.style.setProperty('--c',col); $('#ringN').innerHTML=score+'<small>/100</small>'; $('#ringN').style.color=col;
-    $('#seoVerdict').textContent=(score>=80?'良好':score>=50?'まずまず':'要改善')+` ・ ${pass}/${CHK.length} 項目クリア`; $('#seoVerdict').style.color=col;
+    $('#seoVerdict').textContent=(score>=80?'良好':score>=50?'まずまず':'要改善')+` ・ ${pass}/${results.length} 項目クリア`; $('#seoVerdict').style.color=col;
     const grp=(g,t)=>{ const rs=results.filter(r=>r.g===g); return `<li class="gh">${t} ${rs.filter(r=>r.ok).length}/${rs.length}</li>`+rs.map(r=>`<li class="${r.ok?'ok':''}"><span class="x">${r.ok?'✓':'✕'}</span> ${esc(r.k)}</li>`).join(''); };
     $('#chkList').innerHTML=grp('seo','検索（SEO）')+grp('geo','AI検索（GEO）');
   }
@@ -1275,6 +1276,11 @@ async function renderEditor(id,noPush){
     const body=collect(status);
     if(!body.title){ alert('タイトルを入力してください'); return; }
     if(status==='scheduled'&&!body.published_at){ alert('予約投稿には公開日時（未来）を設定してください'); return; }
+    if(status!=='draft'){
+      if(TK&&ED_SCORE<60&&!confirm('チェックは '+ED_SCORE+' 点です。このまま 公開しますか？')) return;
+      if(p.status==='published'&&p.slug&&body.slug&&body.slug!==p.slug&&!confirm('公開中の 記事の URL が 変わります（古い URL は 新しい URL へ 転送されます）。よろしいですか？')) return;
+      if(body.robots_index===false&&p.robots_index!==false&&!confirm('Noindex に すると、この 記事は 検索結果に 出なく なります。よろしいですか？')) return;
+    }
     $('#msg').style.color='var(--muted)'; $('#msg').textContent='保存中…';
     const r=await api(id?'/api/posts/'+id:'/api/posts',{method:id?'PUT':'POST',body:JSON.stringify(body)});
     const dd=await r.json();

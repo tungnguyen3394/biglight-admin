@@ -72,6 +72,18 @@ function jstDate(v) {
   if (m) return new Date(m[1] + 'T' + (m[2] || '00:00') + (m[2] && m[2].length > 5 ? '' : ':00') + '+09:00');
   return new Date(t);
 }
+/* 2027-01-01 公開の 関門（サーバー側。画面・MCP どちらも 通る）。下書き → 公開／予約 に 出す ときだけ 止める。
+   すでに 公開中の 記事の 編集は 止めない（一覧の 12 本に 未記入メモが 残って いる ため、誤字の 修正まで 止めない）。 */
+const NOTE_RE = /【[^】]*(?:担当者|記入|要確認)[^】]*】/;
+function publishProblems(v) {
+  const out = [];
+  const faq = (() => { try { const j = typeof v.faq === 'string' ? JSON.parse(v.faq) : v.faq; return Array.isArray(j) ? j : []; } catch (e) { return []; } })();
+  const texts = [v.title, v.seo_title, v.meta_description, v.excerpt, v.body].concat(faq.map(f => (f && (String(f.q || '') + ' ' + String(f.a || ''))) || ''));
+  for (const t of texts) { const m = NOTE_RE.exec(String(t || '')); if (m) { out.push('未記入の メモが 残っています: ' + m[0].slice(0, 40)); break; } }
+  if (!String(v.meta_description || '').trim() && !String(v.excerpt || '').trim()) out.push('メタディスクリプション（または 抜粋）を 入力してください');
+  return out;
+}
+const faqKey = v => { try { const j = typeof v === 'string' ? JSON.parse(v) : v; return JSON.stringify((Array.isArray(j) ? j : []).map(f => [String((f && f.q) || ''), String((f && f.a) || '')])); } catch (e) { return '[]'; } };
 const PCOLS = ['slug', 'title', 'category', 'subcategory', 'excerpt', 'body', 'cover_image', 'cover_alt', 'cover_caption', 'cover_title', 'lazy_load', 'meta_description', 'seo_title', 'focus_keyword', 'sub_keyword', 'related_keywords', 'canonical_url', 'robots_index', 'robots_follow', 'og_title', 'og_description', 'og_image', 'status', 'published_at', 'author', 'tags', 'faq', 'cta_blocks', 'jsonld_types', 'related_articles', 'related_category', 'download_pdf', 'consult_block', 'pinned', 'featured'];
 function postVals(b, old, slug, status, pub) {
   const t = k => (b[k] != null ? b[k] : (old ? old[k] : null));
@@ -1296,8 +1308,9 @@ app.post('/api/posts', requireAuth, requirePerm('posts', 'create'), async (req, 
     if (!title) return res.status(400).json({ error: 'タイトルは必須です' });
     let slug = slugify(b.slug) || ('post-' + Date.now());
     const ex = await pool.query('SELECT 1 FROM posts WHERE slug=$1', [slug]);
-    if (ex.rows[0]) slug = slug + '-' + Date.now().toString(36);
+    if (ex.rows[0]) return res.status(400).json({ error: 'このスラッグ（URL）は すでに 使われています: ' + slug });
     const status = b.status === 'published' ? 'published' : (b.status === 'scheduled' ? 'scheduled' : 'draft');
+    if (status !== 'draft') { const pp = publishProblems(b); if (pp.length) return res.status(400).json({ error: pp.join(' / '), gate: true }); }
     const broken = await findBrokenPostLinks(pool, b, { selfSlug: slug, selfPublished: status === 'published' });
     if (broken.length) return res.status(400).json({ error: '内部リンクに無効なリンクがあります（admin.biglight.jp・localhost・存在しない記事など）', links: broken.slice(0, 3) });
     const pub = (status === 'published' || status === 'scheduled') ? (b.published_at ? jstDate(b.published_at) : new Date()) : (b.published_at ? jstDate(b.published_at) : null);
@@ -1307,6 +1320,7 @@ app.post('/api/posts', requireAuth, requirePerm('posts', 'create'), async (req, 
     const vals = postVals(b, null, slug, status, pub);
     const r = await pool.query(
       `INSERT INTO posts(${PCOLS.join(',')},site,updated_at) VALUES(${PCOLS.map((_, i) => '$' + (i + 1)).join(',')},$${PCOLS.length + 1},now()) RETURNING *`, [...vals, ps.site]);
+    await pool.query('DELETE FROM post_redirects WHERE site=$1 AND old_slug=$2', [ps.site, slug]);
     audit(req, 'create', 'post', r.rows[0].id, '記事を作成: ' + r.rows[0].title, { slug: r.rows[0].slug, status: r.rows[0].status, site: ps.site });
     res.json({ item: r.rows[0] });
     if (ps.site === 'corp') corpRegen('お知らせ 作成 id ' + r.rows[0].id).catch(() => {});
@@ -1328,7 +1342,7 @@ app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req,
     let slug = b.slug != null ? (slugify(b.slug) || old.slug) : old.slug;
     if (slug !== old.slug) {
       const ex = await pool.query('SELECT 1 FROM posts WHERE slug=$1 AND id<>$2', [slug, req.params.id]);
-      if (ex.rows[0]) slug = slug + '-' + Date.now().toString(36);
+      if (ex.rows[0]) return res.status(400).json({ error: 'このスラッグ（URL）は すでに 使われています: ' + slug });
     }
     const status = b.status != null ? (b.status === 'published' ? 'published' : (b.status === 'scheduled' ? 'scheduled' : 'draft')) : old.status;
     const broken = await findBrokenPostLinks(pool, b, { selfSlug: slug, selfPublished: status === 'published' });
@@ -1338,10 +1352,22 @@ app.put('/api/posts/:id', requireAuth, requirePerm('posts', 'edit'), async (req,
     if ((status === 'published' || status === 'scheduled') && b.published_at) pub = jstDate(b.published_at);
     if (status === 'draft') pub = null;
     const vals = postVals(b, old, slug, status, pub);
+    const nv = Object.fromEntries(PCOLS.map((c, i) => [c, vals[i]]));
+    if (status !== 'draft' && old.status === 'draft') { const pp = publishProblems(nv); if (pp.length) return res.status(400).json({ error: pp.join(' / '), gate: true }); }
+    /* 更新日（サイトの「更新」・dateModified・sitemap の lastmod）は 中身が 変わった ときだけ 進める。
+       「更新日時」欄を 手で 変えた ときは その 日時。保存を 押した だけ では 変えない（2026-12-24 に 25 本 すべてが 同じ 更新日に なった）。 */
+    const sameTxt = k => String(nv[k] || '') === String(old[k] || '');
+    const contentChanged = !(sameTxt('title') && sameTxt('body') && sameTxt('excerpt') && sameTxt('meta_description') && faqKey(nv.faq) === faqKey(old.faq));
+    const askedUpd = b.updated_at ? jstDate(b.updated_at) : null;
+    const updAt = askedUpd && !isNaN(askedUpd) && Math.abs(askedUpd - new Date(old.updated_at)) >= 60000 ? askedUpd : (contentChanged ? new Date() : old.updated_at);
     const r = await pool.query(
-      `UPDATE posts SET ${PCOLS.map((c, i) => c + '=$' + (i + 1)).join(',')},site=$${PCOLS.length + 2},updated_at=now() WHERE id=$${PCOLS.length + 1} RETURNING *`,
-      [...vals, req.params.id, ps.site]);
-    const d = diffOf(old, r.rows[0], ['title', 'slug', 'category', 'status', 'published_at', 'author', 'tags', 'seo_title', 'meta_description', 'focus_keyword', 'cover_image', 'canonical_url', 'robots_index', 'robots_follow', 'pinned', 'featured', 'site']);
+      `UPDATE posts SET ${PCOLS.map((c, i) => c + '=$' + (i + 1)).join(',')},site=$${PCOLS.length + 2},updated_at=$${PCOLS.length + 3} WHERE id=$${PCOLS.length + 1} RETURNING *`,
+      [...vals, req.params.id, ps.site, updAt]);
+    // 公開中の URL が 変わった → 古い URL を 残す（公開サイトが 301）。いまの URL に 向いた 古い 行は 消す（輪に ならない ように）
+    if (old.status === 'published' && (old.slug !== slug || old.site !== ps.site))
+      await pool.query('INSERT INTO post_redirects(site,old_slug,post_id) VALUES($1,$2,$3) ON CONFLICT(site,old_slug) DO UPDATE SET post_id=$3, created_at=now()', [old.site, old.slug, old.id]);
+    await pool.query('DELETE FROM post_redirects WHERE site=$1 AND old_slug=$2', [ps.site, slug]);
+    const d = diffOf(old, r.rows[0], ['title', 'slug', 'category', 'status', 'published_at', 'author', 'tags', 'seo_title', 'meta_description', 'focus_keyword', 'cover_image', 'canonical_url', 'robots_index', 'robots_follow', 'pinned', 'featured', 'site', 'cover_alt']);
     if (old.body !== r.rows[0].body) d.body = { changed: true };
     if (Object.keys(d).length) audit(req, 'update', 'post', old.id, '記事を編集: ' + r.rows[0].title, d);
     res.json({ item: r.rows[0] });
@@ -1357,6 +1383,7 @@ app.delete('/api/posts/:id', requireAuth, requirePerm('posts', 'del'), async (re
   const c = await pool.query('SELECT slug,title,status,site FROM posts WHERE id=$1', [req.params.id]);
   if (!c.rows[0]) return res.status(404).json({ error: 'not found' });
   await pool.query('DELETE FROM posts WHERE id=$1', [req.params.id]);
+  await pool.query('DELETE FROM post_redirects WHERE post_id=$1', [req.params.id]).catch(() => {});
   if (c.rows[0]) audit(req, 'delete', 'post', req.params.id, '記事を削除: ' + c.rows[0].title, c.rows[0]);
   res.json({ ok: true });
   if (c.rows[0].site === 'corp') { news.removeSlug(c.rows[0].slug); corpRegen('お知らせ 削除 id ' + req.params.id).catch(() => {}); }

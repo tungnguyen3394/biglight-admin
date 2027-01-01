@@ -259,3 +259,12 @@ ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS src_page TEXT;   -- フォーム�
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS src_from TEXT;   -- 直前に 読んでいた ページ・記事（例 tokutei.biglight.jp/articles/xxx/）
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS src_ref  TEXT;   -- 外から 来たときの サイト（例 google.com・chatgpt.com）
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS src_utm  TEXT;   -- utm_source（SNS 投稿など）
+
+-- 2027-01-01: 公開中の 記事の URL（スラッグ・掲載先）を 変えた とき、古い URL を 残す → 公開サイトが 301 を 出す
+CREATE TABLE IF NOT EXISTS post_redirects (
+  site       TEXT NOT NULL,
+  old_slug   TEXT NOT NULL,
+  post_id    BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (site, old_slug)
+);
